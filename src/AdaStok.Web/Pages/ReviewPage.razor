@@ -20,8 +20,14 @@
                     <td data-label="@L("Stock before and after", "Stok sebelum dan sesudah")">
                         @if (line.OnHand is { } before && line.After is { } after)
                         {
-                            @(L($"{Numbers.Format(before, Shell.Locale)} to {Numbers.Format(after, Shell.Locale)}", $"{Numbers.Format(before, Shell.Locale)} menjadi {Numbers.Format(after, Shell.Locale)}"))
-                            @if (after < 0) { <span class="wrong">@L("Not enough stock", "Stok tidak cukup")</span> }
+                            @if (after < 0)
+                            {
+                                <span>@Numbers.Format(before, Shell.Locale), </span><span class="wrong">@L($"short by {Quantity(-after, line.Item.BaseUnit, Shell.Locale)}", $"kurang {Quantity(-after, line.Item.BaseUnit, Shell.Locale)}")</span>
+                            }
+                            else
+                            {
+                                @(L($"{Numbers.Format(before, Shell.Locale)} to {Numbers.Format(after, Shell.Locale)}", $"{Numbers.Format(before, Shell.Locale)} menjadi {Numbers.Format(after, Shell.Locale)}"))
+                            }
                         }
                         else
                         {

@@ -30,14 +30,26 @@
             <p><a class="button primary" href="/b/@Shell.TenantId/@Text(Next.Key).Path">@Text(Next.Key).Action</a></p>
         </section>
     }
+    else if (View.Work.Count > 0)
+    {
+        <section class="tray">
+            <h2>@L("Waiting for you", "Menunggu Anda")</h2>
+            <WorkItems Shell="Shell" Items="View.Work" />
+        </section>
+    }
     else
     {
         <section class="tray">
             <h2>@L("Nothing needs your attention", "Tidak ada yang perlu ditangani")</h2>
-            <p>@L("You can look up stock, receive deliveries and take goods out. Counts and low stock will appear on this page when those features are added.", "Anda bisa mencari stok, menerima barang, dan mengeluarkan barang. Hitungan dan stok menipis akan muncul di halaman ini saat fiturnya ditambahkan.")</p>
+            <p>@L("Counts and unfinished deliveries appear here when they are yours to do.", "Hitungan dan penerimaan yang belum selesai muncul di sini saat menjadi tugas Anda.")</p>
         </section>
     }
 
+    @if (View.Work.Count > 0 && (Next is not null || View.Roles.Count == 0))
+    {
+        <h2>@L("Waiting for you", "Menunggu Anda")</h2>
+        <WorkItems Shell="Shell" Items="View.Work" />
+    }
     @if (View.Setup.Any(t => !t.Done))
     {
         <h2>@L("Setup", "Persiapan")</h2>

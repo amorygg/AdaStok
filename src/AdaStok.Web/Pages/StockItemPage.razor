@@ -1,6 +1,6 @@
 <Frame Shell="Shell" Site="View.Site" Title="@ItemLine.Name(View.Item)">
     <section class="tray" role="status">
-        <h2>@Quantity(View.OnHand, View.Item.BaseUnit, Shell.Locale) @L("available", "siap jual")</h2>
+        <h2>@(View.OnHand is { } amount ? $"{Quantity(amount, View.Item.BaseUnit, Shell.Locale)} {L("available", "siap jual")}" : L("Hidden while you count this item", "Disembunyikan selama Anda menghitung barang ini"))</h2>
         <p>@View.Item.Code, @View.Site.Name@(Boxes() is { } boxes ? $". {L("That is", "Itu sama dengan")} {boxes}." : ".")</p>
     </section>
     @if (View.Sites.Count > 1)
@@ -12,13 +12,17 @@
                 <li>
                     <span class="bin code">@other.Site.Code</span>
                     <span class="grow">@if (other.Site.Id == View.Site.Id) { <strong>@other.Site.Name</strong> } else { <a href="@Url?site=@other.Site.Id">@other.Site.Name</a> }</span>
-                    <strong>@Quantity(other.OnHand, View.Item.BaseUnit, Shell.Locale)</strong>
+                    <strong>@(other.OnHand is { } there ? Quantity(there, View.Item.BaseUnit, Shell.Locale) : L("Hidden", "Disembunyikan"))</strong>
                 </li>
             }
         </ul>
     }
     <h2>@L("Why this number", "Asal angka ini")</h2>
-    @if (View.Movements.Count == 0)
+    @if (View.OnHand is null)
+    {
+        <p>@L("The history appears again after you hand in the count.", "Riwayat muncul lagi setelah Anda menyerahkan hitungan.")</p>
+    }
+    else if (View.Movements.Count == 0)
     {
         <p>@(Older ? L("There are no older changes.", "Tidak ada perubahan yang lebih lama.") : L("Nothing has moved here yet, so the quantity is zero.", "Belum ada pergerakan di sini, jadi jumlahnya nol."))</p>
     }
@@ -43,6 +47,23 @@
         @if (Older) { <a class="button secondary" href="@Url?site=@View.Site.Id">@L("Newest changes", "Perubahan terbaru")</a> }
         @if (View.NextBefore is { } next) { <a class="button secondary" href="@Url?site=@View.Site.Id&before=@next">@L("Older changes", "Perubahan lebih lama")</a> }
     </p>
+    @if (View.MayCorrect)
+    {
+        <details class="more" open="@(Error is not null)">
+            <summary>@L("Correct this stock", "Koreksi stok ini")</summary>
+            <form method="post" action="@Url/correct">
+                <AntiforgeryToken />
+                <input type="hidden" name="Site" value="@View.Site.Id" />
+                <input type="hidden" name="StockVersion" value="@View.Version" />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <p>@L("For an owner working alone. The history shows that nobody else checked it. With staff, use a stock count instead.", "Untuk pemilik yang bekerja sendiri. Riwayat menunjukkan bahwa tidak ada orang lain yang memeriksanya. Jika punya petugas, gunakan hitungan stok.")</p>
+                <Problem Error="Error" LinkToField="false" />
+                <Field Name="Counted" Label="@L($"How many {Unit(View.Item.BaseUnit)} are there at {View.Site.Name}?", $"Ada berapa {Unit(View.Item.BaseUnit)} di {View.Site.Name}?")" Value="@Counted" Error="Error" inputmode="decimal" autocomplete="off" required />
+                <Field Name="Reason" Label="@L("What explains the difference?", "Apa penyebab selisihnya?")" Value="@Reason" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Save the correction", "Simpan koreksi")</button>
+            </form>
+        </details>
+    }
     @if (Shell.Modules.Contains(Modules.Catalog))
     {
         <p><a href="/b/@Shell.TenantId/catalog/@View.Item.Id">@L("Packs, codes and labels", "Kemasan, kode, dan label")</a></p>
@@ -55,6 +76,9 @@
     [Parameter] public StockItem View { get; set; } = null!;
     [Parameter] public bool Older { get; set; }
     [Parameter] public Guid? Pack { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public string? Counted { get; set; }
+    [Parameter] public string? Reason { get; set; }
 
     private string Url => $"/b/{Shell.TenantId}/stock/{View.Item.Id}";
 
@@ -62,9 +86,9 @@
     private string? Boxes()
     {
         var pack = View.Packs.FirstOrDefault(p => p.Id == Pack && !p.IsBase) ?? View.Packs.Where(p => !p.IsBase && p.RetiredAt is null).MaxBy(p => p.Factor);
-        if (pack is null || View.OnHand < pack.Factor) return null;
-        var whole = decimal.Floor(View.OnHand / pack.Factor);
-        var loose = View.OnHand - whole * pack.Factor;
+        if (pack is null || View.OnHand is not { } amount || amount < pack.Factor) return null;
+        var whole = decimal.Floor(amount / pack.Factor);
+        var loose = amount - whole * pack.Factor;
         var text = $"{Numbers.Format(whole, Shell.Locale)} {pack.Label} ({Quantity(pack.Factor, View.Item.BaseUnit, Shell.Locale)})";
         return loose == 0 ? text : $"{text} {L("and", "dan")} {Quantity(loose, View.Item.BaseUnit, Shell.Locale)}";
     }

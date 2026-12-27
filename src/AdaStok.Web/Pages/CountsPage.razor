@@ -1,0 +1,76 @@
+<Frame Shell="Shell" Title="@L("Stock counts", "Hitung stok")">
+    <Problem Error="Error" Title="@L("Not started", "Belum dimulai")" LinkToField="false" />
+    @if (View.Open.Count > 0)
+    {
+        <h2>@L("Open counts", "Hitungan berjalan")</h2>
+        <ul class="rows">
+            @foreach (var count in View.Open)
+            {
+                <li>
+                    <span class="bin code">@count.SiteCode</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/counts/@count.Id">@count.Number, @L($"{count.Items} items", $"{count.Items} barang")</a>
+                        <p class="hint">@(count.Mine ? L("You are counting", "Anda yang menghitung") : L($"{count.Counter} is counting", $"{count.Counter} yang menghitung")) · @At(count.CreatedAt, Shell.TimeZone)</p>
+                    </div>
+                    <span class="state">@(count.State == CountState.Review ? L("Waiting for approval", "Menunggu persetujuan") : L("Being counted", "Sedang dihitung"))</span>
+                </li>
+            }
+        </ul>
+    }
+    <h2>@L("Start a count", "Mulai hitungan")</h2>
+    <form method="post" action="/b/@Shell.TenantId/counts">
+        <AntiforgeryToken />
+        <div class="pair">
+            <div class="field">
+                <label for="Site">@L("Where?", "Di mana?")</label>
+                <select id="Site" name="Site" required>
+                    @if (View.Sites.Count > 1) { <option value="">@L("Choose a site", "Pilih lokasi")</option> }
+                    @foreach (var site in View.Sites) { <option value="@site.Id" selected="@(site.Id == Typed?.SiteId)">@site.Code · @site.Name</option> }
+                </select>
+            </div>
+            <div class="field">
+                <label for="Counter">@L("Who counts?", "Siapa yang menghitung?")</label>
+                <select id="Counter" name="Counter" required>
+                    @if (!View.Counters.Any(c => c.Me)) { <option value="">@L("Choose a person", "Pilih orang")</option> }
+                    @foreach (var person in View.Counters) { <option value="@person.MemberId" selected="@(person.MemberId == Typed?.CounterId)">@person.Name@(person.Me ? L(" (you)", " (Anda)") : "")@(person.SiteIds.Count < View.Sites.Count ? $", {string.Join(" ", View.Sites.Where(s => person.SiteIds.Contains(s.Id)).Select(s => s.Code))}" : "")</option> }
+                </select>
+            </div>
+        </div>
+        <fieldset>
+            <legend>@L("What?", "Apa?")</legend>
+            <label class="choice"><input type="radio" name="What" value="InStock" checked="@(Typed?.What is null or CountWhat.InStock)" /><span>@L("Everything that should be there", "Semua yang seharusnya ada")</span></label>
+            @if (View.Categories.Count > 0)
+            {
+                <label class="choice"><input type="radio" name="What" value="Category" checked="@(Typed?.What == CountWhat.Category)" /><span>@L("One category", "Satu kategori")</span></label>
+                <div class="field">
+                    <label for="Category">@L("Category, if you chose one category", "Kategori, jika memilih satu kategori")</label>
+                    <select id="Category" name="Category">@foreach (var category in View.Categories) { <option value="@category" selected="@(category == Typed?.Category)">@category</option> }</select>
+                </div>
+            }
+            <label class="choice"><input type="radio" name="What" value="Pick" checked="@(Typed?.What == CountWhat.Pick)" /><span>@L("Only the items the counter scans", "Hanya barang yang dipindai penghitung")</span></label>
+        </fieldset>
+        <label class="choice"><input type="checkbox" name="Strict" value="on" checked="@(Typed?.Strict ?? true)" /><span><strong>@L("Hide the stock of these items from the counter everywhere", "Sembunyikan stok barang ini dari penghitung di semua halaman")</strong> @L("Until the count is handed in. If you turn this off, the counting page still hides it, but the counter could look it up under Stock.", "Sampai hitungan diserahkan. Jika dimatikan, halaman hitung tetap menyembunyikannya, tetapi penghitung bisa mencarinya di Stok.")</span></label>
+        <button class="primary">@L("Start counting", "Mulai menghitung")</button>
+    </form>
+    @if (View.Closed.Count > 0)
+    {
+        <h2>@L("Finished", "Selesai")</h2>
+        <ul class="rows">
+            @foreach (var count in View.Closed)
+            {
+                <li>
+                    <span class="bin code">@count.SiteCode</span>
+                    <div class="grow"><a href="/b/@Shell.TenantId/counts/@count.Id/review">@count.Number, @L($"{count.Items} items", $"{count.Items} barang")</a><p class="hint">@count.Counter · @At(count.CreatedAt, Shell.TimeZone)</p></div>
+                    <span class="state">@(count.State == CountState.Agreed ? L("Everything matched", "Semua cocok") : L("Corrected", "Dikoreksi"))</span>
+                </li>
+            }
+        </ul>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public CountList View { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public StartCount? Typed { get; set; }
+}

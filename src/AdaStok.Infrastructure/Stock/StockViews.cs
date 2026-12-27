@@ -6,20 +6,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AdaStok.Infrastructure.Stock;
 
-public sealed record StockRow(ItemRow Item, decimal OnHand);
+/// <summary>OnHand is empty while this person counts the item blind.</summary>
+public sealed record StockRow(ItemRow Item, decimal? OnHand);
 
 /// <summary>AsOf is set when the quantities are those at the end of an earlier day.</summary>
 public sealed record StockList(SiteView Site, IReadOnlyList<StockRow> Rows, string? Text, string? NextAfter, DateOnly? AsOf, Guid? Document, IReadOnlyList<Match> Exact);
 
 public sealed record MovementRow(long Version, DateTimeOffset At, decimal Change, decimal After, DocumentKind Kind, string Number, Guid DocumentId, string? Reason, string Actor);
-public sealed record SiteStock(SiteView Site, decimal OnHand);
-public sealed record StockItem(ItemRow Item, IReadOnlyList<PackView> Packs, SiteView Site, decimal OnHand, long Version, IReadOnlyList<SiteStock> Sites, IReadOnlyList<MovementRow> Movements, long? NextBefore, bool MayCorrect);
+public sealed record SiteStock(SiteView Site, decimal? OnHand);
+public sealed record StockItem(ItemRow Item, IReadOnlyList<PackView> Packs, SiteView Site, decimal? OnHand, long Version, IReadOnlyList<SiteStock> Sites, IReadOnlyList<MovementRow> Movements, long? NextBefore, bool MayCorrect);
 
 public sealed record DocumentLineView(int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal Factor, decimal? Quantity, decimal? Change, decimal? After);
 public sealed record DocumentLink(Guid Id, DocumentKind Kind, string Number);
 public sealed record DocumentView(Guid Id, DocumentKind Kind, string Number, DocumentState State, SiteView Site, string CreatedBy, DateTimeOffset CreatedAt, DateOnly OccurredOn, string? Reason, string? Note,
     string? Supplier, string? SlipNo, string? SeparateReason, string? PostedBy, DateTimeOffset? PostedAt, IReadOnlyList<DocumentLineView> Lines,
-    DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace);
+    DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace, Guid? CountId);
 
 public sealed record LedgerCheck(int Positions, IReadOnlyList<string> Differences);
 
@@ -51,7 +52,8 @@ public sealed class StockViews(TenantGate gate)
             var today = Ledger.Today(scope);
             if (asOf >= today) asOf = null;
             var amounts = await AmountsAsync(scope, [.. page.Select(i => i.Id)], site.Id, asOf, cancel);
-            return new StockList(site, [.. page.Select(i => new StockRow(i, amounts.GetValueOrDefault(i.Id)))], text, items.Count > PageSize ? page[^1].Code.ToUpperInvariant() : null, asOf, null, []);
+            var hidden = await Counts.HiddenAsync(scope, site.Id, cancel);
+            return new StockList(site, [.. page.Select(i => new StockRow(i, hidden.Contains(i.Id) ? null : amounts.GetValueOrDefault(i.Id)))], text, items.Count > PageSize ? page[^1].Code.ToUpperInvariant() : null, asOf, null, []);
         }, cancel);
 
     public Task<Visit<StockItem>> ItemAsync(Caller caller, Guid tenantId, Guid skuId, Guid? siteId, long? before = null, CancellationToken cancel = default) =>
@@ -67,9 +69,14 @@ public sealed class StockViews(TenantGate gate)
                 .Select(m => new MovementRow(m.BalanceVersion, m.Posting.PostedAt, m.Delta, m.BalanceAfter, m.Posting.Document.Kind, m.Posting.Document.Number, m.Posting.DocumentId, m.Posting.Document.Reason, m.Posting.Actor.DisplayName))
                 .ToListAsync(cancel);
             var here = balances.SingleOrDefault(b => b.SiteId == site.Id);
-            return new StockItem(item, (await Items.PacksAsync(db, [skuId], cancel))[skuId], site, here?.OnHand ?? 0, here?.Version ?? 0,
-                [.. sites.Select(s => new SiteStock(s, balances.SingleOrDefault(b => b.SiteId == s.Id)?.OnHand ?? 0))],
-                [.. rows.Take(HistoryPage)], rows.Count > HistoryPage ? rows[HistoryPage - 1].Version : null, false);
+            var hidden = new HashSet<Guid>();
+            foreach (var s in sites) if ((await Counts.HiddenAsync(scope, s.Id, cancel)).Contains(skuId)) hidden.Add(s.Id);
+            // The history would give the amount away as surely as the number itself.
+            if (hidden.Contains(site.Id)) rows.Clear();
+            return new StockItem(item, (await Items.PacksAsync(db, [skuId], cancel))[skuId], site, hidden.Contains(site.Id) ? null : here?.OnHand ?? 0, here?.Version ?? 0,
+                [.. sites.Select(s => new SiteStock(s, hidden.Contains(s.Id) ? null : balances.SingleOrDefault(b => b.SiteId == s.Id)?.OnHand ?? 0))],
+                [.. rows.Take(HistoryPage)], rows.Count > HistoryPage ? rows[HistoryPage - 1].Version : null,
+                !hidden.Contains(site.Id) && Counts.MayCorrect(scope) && scope.Can(Permissions.ApproveAdjustment, site.Id));
         }, cancel);
 
     public Task<Visit<DocumentView>> DocumentAsync(Caller caller, Guid tenantId, Guid documentId, CancellationToken cancel = default) =>
@@ -84,11 +91,11 @@ public sealed class StockViews(TenantGate gate)
             var replacedBy = await Link(db.Documents.Where(d => d.ReplacesId == documentId && d.State != DocumentState.Void));
             var canBeUndone = document is { State: DocumentState.Posted, Kind: DocumentKind.Receipt or DocumentKind.Issue };
             return new DocumentView(document.Id, document.Kind, document.Number, document.State, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active), document.CreatedBy.DisplayName, document.CreatedAt,
-                document.OccurredOn, document.Reason, document.Note, document.Supplier?.Name, document.SlipNo, document.SeparateReason, posting?.Actor, posting?.PostedAt, await LinesAsync(db, documentId, cancel),
+                document.OccurredOn, document.Reason, document.Note, document.Supplier?.Name, document.SlipNo, document.SeparateReason, posting?.Actor, posting?.PostedAt, await LinesAsync(db, documentId, await Counts.HiddenAsync(scope, document.SiteId, cancel), cancel),
                 cancelledBy, posting?.ReversesId is { } undone ? await Link(db.Postings.Where(p => p.Id == undone).Select(p => p.Document)) : null,
                 document.ReplacesId is { } replaced ? await Link(db.Documents.Where(d => d.Id == replaced)) : null, replacedBy,
                 canBeUndone && cancelledBy is null && scope.Can(Permissions.ApproveAdjustment, document.SiteId),
-                canBeUndone && cancelledBy is not null && replacedBy is null && scope.Can(StockWork.PermissionFor(document.Kind), document.SiteId));
+                canBeUndone && cancelledBy is not null && replacedBy is null && scope.Can(StockWork.PermissionFor(document.Kind), document.SiteId), document.CountId);
         }, cancel);
 
     /// <summary>Rebuilds every balance from its movements and lists the items that do not agree.</summary>
@@ -97,14 +104,14 @@ public sealed class StockViews(TenantGate gate)
             await scope.Db.Balances.CountAsync(cancel),
             await scope.Db.LedgerMismatches.Join(scope.Db.Skus, m => m.SkuId, s => s.Id, (m, s) => s.Code).Distinct().OrderBy(c => c).Take(50).ToListAsync(cancel)), cancel);
 
-    internal static async Task<IReadOnlyList<DocumentLineView>> LinesAsync(TenantDb db, Guid documentId, CancellationToken cancel)
+    internal static async Task<IReadOnlyList<DocumentLineView>> LinesAsync(TenantDb db, Guid documentId, IReadOnlySet<Guid> hidden, CancellationToken cancel)
     {
         var lines = await db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == documentId && !l.Removed).OrderBy(l => l.LineNo).Take(500).ToListAsync(cancel);
         var ids = lines.Select(l => l.SkuId).Distinct().ToList();
         var items = (await Items.RowsAsync(db.Skus.Where(s => ids.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
         var packs = await Items.PacksAsync(db, ids, cancel);
         var moved = await db.Movements.AsNoTracking().Where(m => m.Posting.DocumentId == documentId).ToDictionaryAsync(m => m.LineId, cancel);
-        return [.. lines.Select(l => new DocumentLineView(l.LineNo, items[l.SkuId], packs[l.SkuId].Single(p => p.Id == l.PackId), l.Entered, l.Factor, l.Quantity, moved.GetValueOrDefault(l.Id)?.Delta, moved.GetValueOrDefault(l.Id)?.BalanceAfter))];
+        return [.. lines.Select(l => new DocumentLineView(l.LineNo, items[l.SkuId], packs[l.SkuId].Single(p => p.Id == l.PackId), l.Entered, l.Factor, l.Quantity, moved.GetValueOrDefault(l.Id)?.Delta, hidden.Contains(l.SkuId) ? null : moved.GetValueOrDefault(l.Id)?.BalanceAfter))];
     }
 
     internal static async Task<IReadOnlyList<SiteView>> SitesAsync(TenantScope scope, string permission, CancellationToken cancel) =>

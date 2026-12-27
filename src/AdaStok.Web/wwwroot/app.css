@@ -190,7 +190,7 @@ button:active, .button:active { border-color: var(--action-down); color: var(--a
 .quiet { display: inline-flex; align-items: center; min-height: 44px; padding: 0.25rem 0.5rem; border-color: transparent; background: none; color: var(--action); font-weight: 400; text-decoration: underline; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .links { display: grid; gap: 0.25rem; }
-.links a { display: inline-flex; align-items: center; min-height: 44px; }
+.links a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 
 /* Forms */
 main form, fieldset { display: flex; flex-direction: column; gap: 1rem; align-items: flex-start; }
@@ -245,6 +245,12 @@ main form > .rows { width: 100%; }
 .lines .amount { flex: 0 1 12rem; }
 .lines .amount label { font-size: 0.9375rem; }
 .lines input { font-size: 1.25rem; }
+.counts > li { align-items: flex-end; }
+.amounts { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.amounts > div { width: 7.5rem; }
+.amounts label { font-size: 0.9375rem; }
+.amounts input { font-size: 1.25rem; }
+.tray .rows { gap: 0; width: 100%; }
 .offers { display: grid; gap: 0.75rem; width: 100%; }
 .offers .bin { align-items: flex-start; min-height: 56px; border: 2px solid var(--ink); border-radius: 3px; color: var(--ink); text-align: left; font-weight: 400; }
 .done form { margin-top: 0.75rem; }
@@ -298,8 +304,6 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
 }
 @media (min-width: 40rem) {
   .top .wide { display: inline-flex; }
-  .tabs .wide { display: flex; }
-  .tabs .phone { display: none; }
   .tabs { order: 0; position: static; border-top: 0; border-bottom: 1px solid var(--rule); padding: 0 1rem; }
   .tabs ul { max-width: 58rem; margin: 0 auto; }
   .tabs li { flex: 0 0 auto; }
@@ -323,6 +327,9 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
 /* Desktop: the tools leave the second row and sit beside the bin label */
 @media (min-width: 64rem) {
   .top { padding: 0.5rem 1.5rem; }
+  /* Ten destinations fit in one row only here. Below this width the management pages stay behind More. */
+  .tabs .wide { display: flex; }
+  .tabs .phone { display: none; }
   .tools { margin-left: auto; }
   .tabs a:first-child { margin-left: 0; }
 }

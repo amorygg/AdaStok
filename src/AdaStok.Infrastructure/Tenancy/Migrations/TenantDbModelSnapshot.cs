@@ -560,6 +560,125 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.ToTable("command_receipts", "adastok");
                 });
 
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.CountAttempt", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("line_id");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<decimal>("Counted")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("counted");
+
+                    b.Property<DateTimeOffset>("CountedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counted_at");
+
+                    b.Property<Guid>("CountedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counted_by_id");
+
+                    b.Property<decimal>("Expected")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("expected");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome");
+
+                    b.HasKey("TenantId", "LineId", "Attempt");
+
+                    b.HasIndex("TenantId", "CountedById");
+
+                    b.ToTable("count_attempts", "adastok");
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.CountLine", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AddedByCounter")
+                        .HasColumnType("boolean")
+                        .HasColumnName("added_by_counter");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<Guid>("CountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("count_id");
+
+                    b.Property<decimal?>("Counted")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("counted");
+
+                    b.Property<DateTimeOffset?>("CountedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counted_at");
+
+                    b.Property<Guid?>("CountedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counted_by_id");
+
+                    b.Property<string>("Entries")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("entries");
+
+                    b.Property<decimal>("Expected")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("expected");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<Guid>("SkuId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sku_id");
+
+                    b.Property<long>("SnapshotVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("snapshot_version");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "CountedById");
+
+                    b.HasIndex("TenantId", "LocationId");
+
+                    b.HasIndex("TenantId", "SkuId");
+
+                    b.HasIndex("TenantId", "CountId", "SkuId", "LocationId")
+                        .IsUnique();
+
+                    b.ToTable("count_lines", "adastok", t =>
+                        {
+                            t.HasCheckConstraint("counted_by_someone", "(counted IS NULL) = (counted_by_id IS NULL) AND (counted IS NULL OR counted >= 0)");
+                        });
+                });
+
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Document", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -573,6 +692,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.Property<Guid>("AssignedToId")
                         .HasColumnType("uuid")
                         .HasColumnName("assigned_to_id");
+
+                    b.Property<Guid?>("CountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("count_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -655,6 +778,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasKey("TenantId", "Id");
 
                     b.HasIndex("TenantId", "AssignedToId");
+
+                    b.HasIndex("TenantId", "CountId")
+                        .IsUnique()
+                        .HasDatabaseName("one_correction_per_count")
+                        .HasFilter("count_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "CreatedById");
 
@@ -954,6 +1082,87 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasFilter("released_at IS NULL");
 
                     b.ToTable("supplier_slip_claims", "adastok");
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.StockCount", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid>("CounterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counter_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReviewerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewer_id");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("state");
+
+                    b.Property<bool>("Strict")
+                        .HasColumnType("boolean")
+                        .HasColumnName("strict");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "CounterId");
+
+                    b.HasIndex("TenantId", "CreatedById");
+
+                    b.HasIndex("TenantId", "Number")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "ReviewerId");
+
+                    b.HasIndex("TenantId", "SiteId");
+
+                    b.HasIndex("TenantId", "State", "CounterId");
+
+                    b.ToTable("stock_counts", "adastok");
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Supplier", b =>
@@ -1538,6 +1747,59 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.CountAttempt", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "CountedBy")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CountedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.CountLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "LineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CountedBy");
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.CountLine", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.StockCount", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "CountedBy")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CountedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.Location", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Catalog.Sku", "Sku")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SkuId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CountedBy");
+
+                    b.Navigation("Sku");
+                });
+
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Document", b =>
                 {
                     b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
@@ -1551,6 +1813,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasForeignKey("TenantId", "AssignedToId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.StockCount", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CountId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "CreatedBy")
                         .WithMany()
@@ -1721,6 +1988,44 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasForeignKey("TenantId", "SupplierId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.StockCount", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "Counter")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CounterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "Reviewer")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ReviewerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Site", "Site")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Counter");
+
+                    b.Navigation("Reviewer");
+
+                    b.Navigation("Site");
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Supplier", b =>

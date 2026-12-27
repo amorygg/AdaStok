@@ -52,7 +52,7 @@
                 {
                     <tr>
                         <th scope="row"><a href="@Url/@row.Item.Id?site=@View.Site.Id">@ItemLine.Name(row.Item)</a> <span class="hint">@row.Item.Code@(row.Item.Active ? "" : $" · {L("archived", "diarsipkan")}")</span></th>
-                        <td data-label="@L("Available", "Siap jual")"><strong>@Quantity(row.OnHand, row.Item.BaseUnit, Shell.Locale)</strong></td>
+                        <td data-label="@L("Available", "Siap jual")">@if (row.OnHand is { } amount) { <strong>@Quantity(amount, row.Item.BaseUnit, Shell.Locale)</strong> } else { @Counting }</td>
                     </tr>
                 }
             </tbody>
@@ -80,5 +80,6 @@
     [Parameter] public Shell Shell { get; set; } = null!;
     [Parameter] public StockList View { get; set; } = null!;
 
+    private static string Counting => L("Hidden while you count it", "Disembunyikan selama Anda menghitungnya");
     private string Url => $"/b/{Shell.TenantId}/stock";
 }

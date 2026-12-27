@@ -21,9 +21,11 @@ internal static class Ledger
     public static bool LooksLikeNumber(string text) => text.ToUpperInvariant().Split('-') is [var prefix, var digits] && Prefixes.ContainsValue(prefix) && digits.Length > 0 && digits.All(char.IsAsciiDigit);
 
     /// <summary>Numbers come from a counter row, so two people never get the same one and a discarded number is not reused.</summary>
-    public static async Task<string> NextNumberAsync(TenantScope scope, DocumentKind kind, CancellationToken cancel)
+    public static Task<string> NextNumberAsync(TenantScope scope, DocumentKind kind, CancellationToken cancel) => NextNumberAsync(scope, Prefixes[kind], cancel);
+    public static Task<string> NextCountNumberAsync(TenantScope scope, CancellationToken cancel) => NextNumberAsync(scope, "CNT", cancel);
+
+    private static async Task<string> NextNumberAsync(TenantScope scope, string prefix, CancellationToken cancel)
     {
-        var prefix = Prefixes[kind];
         var next = (await scope.Db.Database.SqlQuery<long>($"""
             INSERT INTO adastok.document_counters (tenant_id, prefix, last) VALUES ({scope.TenantId}, {prefix}, 1)
             ON CONFLICT (tenant_id, prefix) DO UPDATE SET last = document_counters.last + 1 RETURNING last AS "Value"

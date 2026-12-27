@@ -1,0 +1,30 @@
+<ul class="rows">
+    @foreach (var item in Items)
+    {
+        <li>
+            <span class="bin code">@item.SiteCode</span>
+            <a class="grow" href="/b/@Shell.TenantId/@Path(item)">@Text(item)</a>
+            <span class="hint">@item.Number</span>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<WorkItem> Items { get; set; } = [];
+
+    private static string Path(WorkItem item) => item.Kind switch
+    {
+        WorkKind.CountIt => $"counts/{item.Id}",
+        WorkKind.ReviewCount => $"counts/{item.Id}/review",
+        _ => $"drafts/{item.Id}",
+    };
+
+    private static string Text(WorkItem item) => item.Kind switch
+    {
+        WorkKind.CountIt => L("Finish counting", "Selesaikan hitungan"),
+        WorkKind.ReviewCount => L($"Check the count by {item.Detail}", $"Periksa hitungan {item.Detail}"),
+        WorkKind.Receive => L($"Finish the delivery from {item.Detail}", $"Selesaikan penerimaan dari {item.Detail}"),
+        _ => L("Finish taking goods out", "Selesaikan barang keluar"),
+    };
+}

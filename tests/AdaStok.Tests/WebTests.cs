@@ -171,7 +171,7 @@ public sealed class WorkspaceTests(TestDatabase db)
 
         await ani.GoAsync("/businesses");
         Assert.Equal(["Gudang Kenanga", "Toko Melati"], ani.Page.QuerySelectorAll(".shelf strong").Select(e => e.TextContent));
-        foreach (var page in new[] { "/today", "/stock", "/stock/check", "/issue", "/catalog", "/catalog/new", "/more", "/people", "/sites", "/settings", "/history" })
+        foreach (var page in new[] { "/today", "/stock", "/stock/check", "/issue", "/counts", "/catalog", "/catalog/new", "/more", "/people", "/sites", "/settings", "/history" })
         {
             await ani.GoAsync(first + page);
             Assert.Equal(HttpStatusCode.OK, ani.Status);
@@ -201,8 +201,8 @@ public sealed class WorkspaceTests(TestDatabase db)
         await citra.GoAsync(link);
         await citra.SubmitAsync(link);
         Assert.Equal(business + "/today", citra.Path);
-        Assert.Equal(["Today", "Stock", "Receive", "Items", "More"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
-        Assert.Contains("You can look up stock, receive deliveries", citra.Text);
+        Assert.Equal(["Today", "Stock", "Receive", "Count", "Items", "More"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
+        Assert.Contains("Counts and unfinished deliveries appear here", citra.Text);
 
         await citra.GoAsync(business + "/people");
         Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
@@ -372,7 +372,7 @@ public sealed class SurfaceTests(TestDatabase db)
     {
         var stranger = app.Open();
         var tenant = Guid.NewGuid();
-        foreach (var path in new[] { "/businesses", "/businesses/new", "/account", "/account/two-step", $"/b/{tenant}", $"/b/{tenant}/today", $"/b/{tenant}/people", $"/b/{tenant}/sites", $"/b/{tenant}/settings", $"/b/{tenant}/settings/restore/1", $"/b/{tenant}/history", $"/b/{tenant}/catalog", $"/b/{tenant}/imports", $"/b/{tenant}/stock", $"/b/{tenant}/stock/{tenant}", $"/b/{tenant}/documents/{tenant}", $"/b/{tenant}/receive", $"/b/{tenant}/issue", $"/b/{tenant}/drafts/{tenant}", $"/b/{tenant}/drafts/{tenant}/review", $"/b/{tenant}/imports/{tenant}/problems.csv" })
+        foreach (var path in new[] { "/businesses", "/businesses/new", "/account", "/account/two-step", $"/b/{tenant}", $"/b/{tenant}/today", $"/b/{tenant}/people", $"/b/{tenant}/sites", $"/b/{tenant}/settings", $"/b/{tenant}/settings/restore/1", $"/b/{tenant}/history", $"/b/{tenant}/catalog", $"/b/{tenant}/imports", $"/b/{tenant}/stock", $"/b/{tenant}/stock/{tenant}", $"/b/{tenant}/documents/{tenant}", $"/b/{tenant}/receive", $"/b/{tenant}/issue", $"/b/{tenant}/drafts/{tenant}", $"/b/{tenant}/drafts/{tenant}/review", $"/b/{tenant}/counts", $"/b/{tenant}/counts/{tenant}", $"/b/{tenant}/counts/{tenant}/review", $"/b/{tenant}/imports/{tenant}/problems.csv" })
         {
             await stranger.GoAsync(path);
             Assert.Equal("Sign in", stranger.Heading);
@@ -763,6 +763,70 @@ public sealed class WorkPageTests(TestDatabase db)
         await ani.SubmitAsync(again + "/discard");
         Assert.Equal("Receive a delivery", ani.Heading);
         Assert.Contains("Cancelled", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_clerk_counts_blind_and_the_owner_approves_the_difference()
+    {
+        var (ani, business) = await ShopAsync("Toko Hitung");
+        await ani.GoAsync(business + "/receive");
+        await ani.SubmitAsync(business + "/receive", ("Supplier", "Toko Sumber"), ("SlipNo", "SJ-1"));
+        var draft = ani.Path;
+        await ani.SubmitAsync(draft + "/scan", ("Text", "001200"));
+        await ani.SubmitAsync(draft.Split('?')[0] + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "5"), ("Next", "review"));
+        await ani.SubmitAsync(draft + "/confirm");
+
+        var citra = await app.SignedUpAsync("Citra");
+        await ani.GoAsync(business + "/people");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", citra.Email), ("Role", ani.Page.QuerySelectorAll("#Role option").Single(o => o.TextContent == "Stock clerk").GetAttribute("value")!), ("Site", "all"));
+        await citra.GoAsync(app.Mail.LinkFor(citra.Email));
+        await citra.SubmitAsync(citra.Path);
+        await ani.GoAsync(business + "/counts");
+        await ani.SubmitAsync(business + "/counts", ("Counter", ani.Page.QuerySelectorAll("#Counter option").Single(o => o.TextContent == "Citra").GetAttribute("value")!));
+        Assert.Contains("Citra is counting", ani.Text);
+        var count = ani.Path;
+
+        await citra.GoAsync(business + "/today");
+        await citra.ClickAsync("Finish counting");
+        Assert.DoesNotContain("60", citra.Page.QuerySelector("main")!.TextContent);
+        await citra.GoAsync(business + "/stock");
+        Assert.Contains("Hidden while you count it", citra.Text);
+        await citra.GoAsync(count + "/review");
+        Assert.Equal(HttpStatusCode.NotFound, citra.Status);
+
+        await citra.GoAsync(count);
+        Assert.Equal("Save progress", citra.Page.QuerySelectorAll($"form[action='{count}/amounts'] button")[0].TextContent);
+        await citra.SubmitAsync(count + "/amounts", ("Next", "submit"));
+        Assert.Contains("1 items have none", citra.Text);
+        var fields = citra.Page.QuerySelectorAll(".amounts input").Select(i => i.GetAttribute("name")!).ToList();
+        await citra.SubmitAsync(count + "/amounts", (fields[0], "4"), (fields[1], "11"), ("Next", "submit"));
+        Assert.Contains("Handed in", citra.Text);
+
+        await ani.GoAsync(business + "/today");
+        await ani.ClickAsync("Check the count by Citra");
+        Assert.Contains("60 pieces", ani.Text);
+        Assert.Contains("59 pieces", ani.Text);
+        await ani.SubmitAsync(count + "/approve");
+        Assert.Contains("Write how you checked this", ani.Text);
+        await ani.SubmitAsync(count + "/approve", ("Reason", "One broken"));
+        Assert.Contains("Approved by someone who did not count.", ani.Text);
+        await ani.ClickAsync("Correction ADJ-0001");
+        Assert.Contains("−1 piece", ani.Text);
+        await ani.ClickAsync("See the count");
+        Assert.Equal("Count CNT-0001", ani.Heading);
+    }
+
+    [Fact]
+    public async Task An_owner_corrects_stock_alone_and_the_document_says_so()
+    {
+        var (ani, business) = await ShopAsync("Toko Sendiri");
+        await ani.GoAsync(business + "/stock?find=001200");
+        var item = ani.Path.Split('?')[0];
+        await ani.SubmitAsync(item + "/correct", ("Counted", "7"), ("Reason", ""));
+        Assert.Equal("7", ani.Page.QuerySelector("#Counted")!.GetAttribute("value"));
+        await ani.SubmitAsync(item + "/correct", ("Counted", "7"), ("Reason", "Found behind the shelf"));
+        Assert.Contains("Direct owner correction. Nobody else checked it.", ani.Text);
+        Assert.Contains("+7 pieces", ani.Text);
     }
 
     private async Task<(Browser, string)> ShopAsync(string name)

@@ -30,6 +30,8 @@ public sealed class Document : TenantRow
     public DateOnly OccurredOn { get; set; }
     public string? Reason { get; set; }
     public Guid? ImportJobId { get; set; }
+    /// <summary>The count behind a correction. A correction without one was made by the owner alone.</summary>
+    public Guid? CountId { get; set; }
     public Guid? SupplierId { get; set; }
     /// <summary>The number printed on the supplier's slip. Empty when the delivery came without one, never a made-up word.</summary>
     public string? SlipNo { get; set; }

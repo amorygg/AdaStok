@@ -96,17 +96,18 @@ public sealed class StockWork(TenantGate gate)
             var packs = await Items.PacksAsync(scope.Db, ids, cancel);
             var stock = await StockViews.AmountsAsync(scope, ids, document.SiteId, null, cancel);
             // Two packs of one item share one stock, so each line shows what is left after the lines above it.
+            var hidden = await Counts.HiddenAsync(scope, document.SiteId, cancel);
             var running = ids.ToDictionary(i => i, i => stock.GetValueOrDefault(i));
             var views = new List<DraftLine>();
             foreach (var line in lines)
             {
                 var before = running[line.SkuId];
                 running[line.SkuId] = before + (document.Kind == DocumentKind.Receipt ? 1 : -1) * (line.Quantity ?? 0);
-                views.Add(new(line.Id, line.LineNo, items[line.SkuId], packs[line.SkuId].Single(p => p.Id == line.PackId), line.Entered, line.Quantity, before, running[line.SkuId]));
+                views.Add(new(line.Id, line.LineNo, items[line.SkuId], packs[line.SkuId].Single(p => p.Id == line.PackId), line.Entered, line.Quantity, hidden.Contains(line.SkuId) ? null : before, hidden.Contains(line.SkuId) ? null : running[line.SkuId]));
             }
             var replaces = document.ReplacesId is not { } old ? null : await scope.Db.Documents.Where(d => d.Id == old).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleAsync(cancel);
             return new DraftView(document.Id, document.Kind, document.Number, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active), document.AssignedTo.DisplayName, document.AssignedToId == scope.Member.Id,
-                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), replaces, running.Values.Any(v => v < 0));
+                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), replaces, running.Any(r => r.Value < 0 && !hidden.Contains(r.Key)));
         }, cancel);
 
     /// <summary>
@@ -218,6 +219,10 @@ public sealed class StockWork(TenantGate gate)
             var lines = await scope.Db.DocumentLines.Where(l => l.DocumentId == documentId && !l.Removed).OrderBy(l => l.LineNo).ToListAsync(cancel);
             if (lines.Count == 0) return Error.Conflict("work_empty");
             if (lines.Any(l => l.Quantity is null or 0)) return Error.Conflict("work_blank");
+            // Moving an item while counting it blind would reveal its stock, and would spoil the count as well.
+            var counting = await Counts.HiddenAsync(scope, document.SiteId, cancel);
+            if (lines.Where(l => counting.Contains(l.SkuId)).Select(l => l.SkuId).ToList() is { Count: > 0 } busy)
+                return Error.Conflict("counting_now", names: await scope.Db.Skus.Where(s => busy.Contains(s.Id)).OrderBy(s => s.CodeKey).Select(s => s.Code).ToListAsync(cancel));
             var alike = await LooksLikeAsync(scope, document, lines, cancel);
             if (alike.Count > 0)
             {

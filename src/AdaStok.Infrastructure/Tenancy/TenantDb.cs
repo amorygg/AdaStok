@@ -37,6 +37,9 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Posting> Postings => Set<Posting>();
     public DbSet<Movement> Movements => Set<Movement>();
     public DbSet<Balance> Balances => Set<Balance>();
+    public DbSet<StockCount> StockCounts => Set<StockCount>();
+    public DbSet<CountLine> CountLines => Set<CountLine>();
+    public DbSet<CountAttempt> CountAttempts => Set<CountAttempt>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<SlipClaim> SlipClaims => Set<SlipClaim>();
     public DbSet<CommandReceipt> CommandReceipts => Set<CommandReceipt>();
@@ -257,6 +260,8 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne(x => x.AssignedTo).WithMany().HasForeignKey(x => new { x.TenantId, x.AssignedToId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Supplier).WithMany().HasForeignKey(x => new { x.TenantId, x.SupplierId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ReplacesId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<StockCount>().WithMany().HasForeignKey(x => new { x.TenantId, x.CountId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.CountId }).IsUnique().HasFilter("count_id IS NOT NULL").HasDatabaseName("one_correction_per_count");
             b.HasIndex(x => new { x.TenantId, x.ReplacesId }).IsUnique().HasFilter("replaces_id IS NOT NULL AND state <> 'void'").HasDatabaseName("one_replacement");
             b.Property(x => x.SlipNo).HasMaxLength(60);
             b.Property(x => x.Note).HasMaxLength(300);
@@ -333,6 +338,42 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasKey(x => new { x.TenantId, x.Key });
             b.Property(x => x.Fingerprint).HasMaxLength(64);
             b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ActorId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<StockCount>(b =>
+        {
+            Owned(b, "stock_counts");
+            Named(b.Property(x => x.State));
+            b.Property(x => x.Number).HasMaxLength(20);
+            b.Property(x => x.Reason).HasMaxLength(300);
+            b.HasOne(x => x.Site).WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.CreatedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Counter).WithMany().HasForeignKey(x => new { x.TenantId, x.CounterId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Reviewer).WithMany().HasForeignKey(x => new { x.TenantId, x.ReviewerId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.State, x.CounterId });
+        });
+        model.Entity<CountLine>(b =>
+        {
+            Owned(b, "count_lines");
+            b.ToTable(t => t.HasCheckConstraint("counted_by_someone", "(counted IS NULL) = (counted_by_id IS NULL) AND (counted IS NULL OR counted >= 0)"));
+            b.Property(x => x.Expected).HasPrecision(20, 6);
+            b.Property(x => x.Counted).HasPrecision(20, 6);
+            Json(b.Property(x => x.Entries));
+            b.HasOne<StockCount>().WithMany().HasForeignKey(x => new { x.TenantId, x.CountId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CountedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CountedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.CountId, x.SkuId, x.LocationId }).IsUnique();
+        });
+        model.Entity<CountAttempt>(b =>
+        {
+            b.ToTable("count_attempts");
+            b.HasKey(x => new { x.TenantId, x.LineId, x.Attempt });
+            b.Property(x => x.Expected).HasPrecision(20, 6);
+            b.Property(x => x.Counted).HasPrecision(20, 6);
+            Named(b.Property(x => x.Outcome));
+            b.HasOne<CountLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.LineId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CountedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CountedById }).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<LedgerMismatch>(b => { b.ToView("ledger_mismatches"); b.HasNoKey(); });
     }

@@ -1,0 +1,147 @@
+@{ var left = View.Lines.Count(l => l.Counted is null); }
+<Frame Shell="Shell" Site="View.Site" Title="@($"{L("Count", "Hitung")} {View.Number}")">
+    @if (Done == "count_again")
+    {
+        <div class="problem" role="alert">
+            <strong>@L($"Stock changed. Count {Again} items again.", $"Stok berubah. Hitung ulang {Again} barang.")</strong>
+            <p>@L("Goods came in or went out after counting began, so the old result no longer fits. Nothing was corrected. The other items keep their result.", "Ada barang masuk atau keluar setelah hitungan dimulai, jadi hasil lama tidak cocok lagi. Tidak ada yang dikoreksi. Barang lain tetap memakai hasilnya.")</p>
+        </div>
+    }
+    else if (Done == "count_unfinished")
+    {
+        <div class="problem" role="alert">
+            <strong>@L("Not handed in yet", "Belum diserahkan")</strong>
+            <p>@L($"Your numbers are saved, but {Again} items have none. Write 0 for an item you looked for and did not find.", $"Angka Anda tersimpan, tetapi {Again} barang belum punya jumlah. Tulis 0 untuk barang yang sudah dicari tetapi tidak ada.")</p>
+        </div>
+    }
+    else if (Said is not null)
+    {
+        <p class="done" role="status">@Said</p>
+    }
+    @if (View.State == CountState.Review)
+    {
+        <section class="tray"><h2>@L("Handed in", "Sudah diserahkan")</h2><p>@L("Someone who can approve corrections will check it. You can keep working.", "Orang yang bisa menyetujui koreksi akan memeriksanya. Anda bisa lanjut bekerja.")</p></section>
+    }
+    else if (View.State == CountState.Discarded)
+    {
+        <p>@L("This count was discarded. Stock did not change.", "Hitungan ini dibuang. Stok tidak berubah.")</p>
+    }
+    else if (!View.Mine)
+    {
+        <section class="tray">
+            <h2>@L($"{View.Counter} is counting", $"{View.Counter} sedang menghitung")</h2>
+            <p>@L($"{View.Lines.Count} items.", $"{View.Lines.Count} barang.")</p>
+            @if (View.MayTakeOver)
+            {
+                <Problem Error="Error" LinkToField="false" />
+                <form method="post" action="@Url("take-over")">
+                    <AntiforgeryToken />
+                    <Field Name="TakeOverReason" Label="@L("Why are you taking over?", "Mengapa Anda mengambil alih?")" Error="Error" maxlength="300" required />
+                    <button class="secondary">@L("Take over", "Ambil alih")</button>
+                </form>
+            }
+        </section>
+    }
+    else
+    {
+        <Problem Error="Error" LinkToField="false" />
+        <p>@L($"{View.Lines.Count - left} of {View.Lines.Count} items counted.", $"{View.Lines.Count - left} dari {View.Lines.Count} barang sudah dihitung.") @L("Write what you see on the shelf. Write 0 when there is none, and leave a field empty only when you have not looked.", "Tulis yang Anda lihat di rak. Tulis 0 jika memang tidak ada, dan kosongkan hanya jika belum dilihat.")</p>
+        <form class="find" method="post" action="@Url("scan")" data-scan>
+            <AntiforgeryToken />
+            <div class="field">
+                <label for="find">@L("Scan to jump to an item, or to add one that is not listed", "Pindai untuk menuju barang, atau menambah yang belum ada di daftar")</label>
+                <input id="find" name="Text" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus="@(Line is null && Error is null)" />
+            </div>
+            <button class="secondary">@L("Find", "Cari")</button>
+        </form>
+        <p class="note" role="status" data-waiting="@L("Looking up # scans", "Mencari # pindaian")" data-offline="@L("No connection. # scans are waiting and will be sent when it returns. Keep this page open.", "Tidak ada koneksi. # pindaian menunggu dan akan dikirim saat koneksi kembali. Jangan tutup halaman ini.")" hidden></p>
+        @if (Scan is not null)
+        {
+            var offers = Scan.Choices.Count > 0 ? Scan.Choices : Scan.Similar;
+            <section class="tray" role="status">
+                <h2>@(offers.Count == 0 ? L($"No item uses {Scan.Text}", $"Tidak ada barang dengan {Scan.Text}") : L("Which item is it?", "Barang yang mana?"))</h2>
+                @if (offers.Count == 0)
+                {
+                    <p>@L("Put it aside and tell an owner. An unknown item cannot be counted until it is added.", "Sisihkan dan beri tahu pemilik. Barang yang belum dikenal tidak bisa dihitung sebelum ditambahkan.")</p>
+                }
+                else
+                {
+                    <form method="post" action="@Url("items")">
+                        <AntiforgeryToken />
+                        <div class="offers">@foreach (var match in offers) { <button class="bin" name="Item" value="@match.Item.Id"><strong>@ItemLine.Name(match.Item)</strong><span>@match.Item.Code</span></button> }</div>
+                    </form>
+                }
+            </section>
+        }
+        @if (View.Lines.Count > 0)
+        {
+            <form method="post" action="@Url("amounts")" data-stay>
+                <AntiforgeryToken />
+                <ul class="rows counts">
+                    @foreach (var line in View.Lines)
+                    {
+                        <li>
+                            <div class="grow">
+                                <strong>@ItemLine.Name(line.Item)</strong>
+                                @if (line.Attempt > 1 && line.Counted is null) { <span class="state">@L("Count again", "Hitung ulang")</span> }
+                                @if (line.AddedByCounter) { <span class="state">@L("Not on the list before", "Tadinya tidak ada di daftar")</span> }
+                                <p class="hint">@line.Item.Code@(line.Counted is { } total && line.Packs.Count > 1 ? $" · {L("together", "total")} {Quantity(total, line.Item.BaseUnit, Shell.Locale)}" : "")</p>
+                            </div>
+                            <div class="amounts">
+                                @foreach (var pack in line.Packs.OrderBy(p => p.IsBase))
+                                {
+                                    var name = $"c-{line.Id}-{pack.Id}";
+                                    var wrong = Error?.Field == $"{line.Id}-{pack.Id}";
+                                    <div>
+                                        <label for="@name">@(pack.IsBase ? line.Packs.Count > 1 ? L($"loose {Unit(line.Item.BaseUnit)}", $"{Unit(line.Item.BaseUnit)} lepas") : Unit(line.Item.BaseUnit) : $"{pack.Label} ({Numbers.Format(pack.Factor, Shell.Locale)})")<span class="unseen"> @line.Item.Code</span></label>
+                                        <input id="@name" name="@name" type="text" inputmode="@(pack.EntryScale == 0 ? "numeric" : "decimal")" value="@Value(line, pack)" autocomplete="off" autofocus="@(Line == line.Id && pack == line.Packs.OrderBy(p => p.IsBase).First())" aria-invalid="@(wrong ? "true" : null)" aria-describedby="@(wrong ? "problem" : null)" />
+                                    </div>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+                @* Enter presses the first button. It only saves. *@
+                <div class="actions">
+                    <button class="secondary">@L("Save progress", "Simpan sementara")</button>
+                    <button class="primary" name="Next" value="submit">@L("Hand in the count", "Serahkan hitungan")</button>
+                </div>
+            </form>
+        }
+        <script src="/scan.js" type="module"></script>
+    }
+    @if (View.MayDiscard && View.State == CountState.Counting)
+    {
+        <form method="post" action="@Url("discard")">
+            <AntiforgeryToken />
+            <button class="danger">@L("Discard this count", "Buang hitungan ini")</button>
+        </form>
+    }
+    <p><a href="/b/@Shell.TenantId/counts">@L("All counts", "Semua hitungan")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public CountSheet View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public int Again { get; set; }
+    [Parameter] public Guid? Line { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public ScanResult? Scan { get; set; }
+    [Parameter] public IReadOnlyDictionary<(Guid, Guid), string>? Typed { get; set; }
+
+    private string Url(string path) => $"/b/{Shell.TenantId}/counts/{View.Id}/{path}";
+    private string? Value(SheetLine line, PackView pack) => Typed?.GetValueOrDefault((line.Id, pack.Id)) ?? line.Entries.GetValueOrDefault(pack.Id.ToString());
+
+    private string? Said => Done switch
+    {
+        "item_found" => L("Found it on the list.", "Ada di daftar."),
+        "item_added_here" => L("Added to the list. Write how many you see.", "Ditambahkan ke daftar. Tulis berapa yang Anda lihat."),
+        "progress_saved" => L("Progress saved. The count is not handed in yet.", "Tersimpan sementara. Hitungan belum diserahkan."),
+        "count_handed_in" => L("Count handed in.", "Hitungan diserahkan."),
+        "taken_over_count" => L("This count is yours now.", "Hitungan ini sekarang Anda pegang."),
+        "sent_back" => L("Sent back for another count.", "Dikembalikan untuk dihitung ulang."),
+        "count_moved_on" => L("This count already moved on. Here is where it stands.", "Hitungan ini sudah berlanjut. Ini keadaannya sekarang."),
+        _ => null,
+    };
+}

@@ -45,7 +45,7 @@ internal sealed class Shop(TestDatabase db, Person owner, Guid id, Guid site)
     public async Task<Guid> SkuAsync(string code) => (await db.Items.FindAsync(owner.Caller, id, code)).Result.Value.Exact[0].Item.Id;
     public async Task<Guid> PackAsync(string code, decimal factor = 1) => (await db.Items.GetAsync(owner.Caller, id, await SkuAsync(code))).Result.Value.Packs.First(p => p.Factor == factor && p.RetiredAt is null).Id;
     public async Task<StockItem> StockAsync(string code, Guid? at = null) => (await db.Stock.ItemAsync(owner.Caller, id, await SkuAsync(code), at ?? site)).Result.Value;
-    public async Task<decimal> OnHandAsync(string code, Guid? at = null) => (await StockAsync(code, at)).OnHand;
+    public async Task<decimal> OnHandAsync(string code, Guid? at = null) => (await StockAsync(code, at)).OnHand!.Value;
 
     public async Task HealthyAsync() => Assert.Empty((await db.Stock.CheckAsync(owner.Caller, id)).Result.Value.Differences);
 }
@@ -171,7 +171,7 @@ public sealed class LedgerTests(TestDatabase db)
 
         Expect.Fails(await db.Stock.ItemAsync(citra.Caller, shop.Id, sku, shop.Site), "not_found");
         var view = (await db.Stock.ItemAsync(citra.Caller, shop.Id, sku, null)).Result.Value;
-        Assert.Equal(("BDG", 0m), (view.Site.Code, view.OnHand));
+        Assert.Equal(("BDG", (decimal?)0m), (view.Site.Code, view.OnHand));
         Assert.Equal(["BDG"], view.Sites.Select(s => s.Site.Code));
         Assert.Empty(view.Movements);
         var document = (await shop.StockAsync("AA-01")).Movements[0].DocumentId;
@@ -182,7 +182,7 @@ public sealed class LedgerTests(TestDatabase db)
         var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7).AddDays(-1));
         Assert.Equal(0, (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, shop.Site, null, null, yesterday)).Result.Value.Rows[0].OnHand);
         using (db.Clock.AheadBy(TimeSpan.FromDays(3)))
-            Assert.Equal((5m, yesterday.AddDays(1)), (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, shop.Site, null, null, yesterday.AddDays(1))).Result.Value is var list ? (list.Rows[0].OnHand, list.AsOf!.Value) : default);
+            Assert.Equal(((decimal?)5m, yesterday.AddDays(1)), (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, shop.Site, null, null, yesterday.AddDays(1))).Result.Value is var list ? (list.Rows[0].OnHand, list.AsOf!.Value) : default);
         Expect.Fails(await db.Sites.SetActiveAsync(shop.Owner.Caller, shop.Id, shop.Site, false), "site_has_stock");
     }
 

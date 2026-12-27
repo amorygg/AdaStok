@@ -13,7 +13,10 @@ public sealed record NewBusiness(Guid FormKey, string Name, string Template, str
 /// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
 public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
-public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
+public enum WorkKind { CountIt, ReviewCount, Receive, Issue }
+public sealed record WorkItem(WorkKind Kind, Guid Id, string Number, string SiteCode, string? Detail);
+
+public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, IReadOnlyList<WorkItem> Work, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
 
 public sealed class Workspaces(TenantGate gate, TimeProvider clock)
 {
@@ -101,8 +104,24 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
                 setup.Add(new("review_settings", scope.Settings.Revision > 1, Optional: true));
             }
             var managers = everyone.Where(g => g.Permissions.Contains(Permissions.ManageMembers)).Select(g => g.MemberName).Distinct().Order().ToList();
-            return new Today([.. scope.Grants.Select(g => g.RoleKey).Distinct()], setup, site, managers, scope.Now);
+            return new Today([.. scope.Grants.Select(g => g.RoleKey).Distinct()], setup, await WorkAsync(scope, cancel), site, managers, scope.Now);
         }, cancel);
+
+    /// <summary>Counts and drafts that wait for this person.</summary>
+    private static async Task<IReadOnlyList<WorkItem>> WorkAsync(TenantScope scope, CancellationToken cancel)
+    {
+        var (db, me) = (scope.Db, scope.Member.Id);
+        var counts = await db.StockCounts.AsNoTracking().Where(c => c.State == CountState.Counting && c.CounterId == me || c.State == CountState.Review).OrderBy(c => c.CreatedAt).Take(50)
+            .Select(c => new { c.Id, c.Number, c.State, c.SiteId, Site = c.Site.Code, Counter = c.Counter.DisplayName }).ToListAsync(cancel);
+        var drafts = await db.Documents.AsNoTracking().Where(d => d.State == DocumentState.Draft && d.AssignedToId == me).OrderBy(d => d.CreatedAt).Take(50)
+            .Select(d => new { d.Id, d.Number, d.Kind, d.SiteId, Site = d.Site.Code, Supplier = d.Supplier!.Name }).ToListAsync(cancel);
+        return
+        [
+            .. counts.Where(c => c.State == CountState.Counting && scope.Can(Permissions.SubmitCount, c.SiteId)).Select(c => new WorkItem(WorkKind.CountIt, c.Id, c.Number, c.Site, null)),
+            .. counts.Where(c => c.State == CountState.Review && scope.Can(Permissions.ApproveAdjustment, c.SiteId)).Select(c => new WorkItem(WorkKind.ReviewCount, c.Id, c.Number, c.Site, c.Counter)),
+            .. drafts.Where(d => scope.Can(StockWork.PermissionFor(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind == DocumentKind.Receipt ? WorkKind.Receive : WorkKind.Issue, d.Id, d.Number, d.Site, d.Supplier)),
+        ];
+    }
 }
 
 public sealed record SitesView(IReadOnlyList<SiteView> Sites);
@@ -141,6 +160,8 @@ public sealed partial class Sites(TenantGate gate)
             if (site is null) return Error.NotFound;
             if (site.Active == active) return true;
             if (!active && await scope.Db.Balances.AnyAsync(b => b.Location.SiteId == siteId && b.OnHand > 0, cancel)) return Error.Conflict("site_has_stock");
+            if (!active && await scope.Db.Documents.Where(d => d.SiteId == siteId && d.State == DocumentState.Draft).Select(d => d.Number).Concat(scope.Db.StockCounts.Where(c => c.SiteId == siteId && (c.State == CountState.Counting || c.State == CountState.Review)).Select(c => c.Number)).OrderBy(n => n).Take(5).ToListAsync(cancel) is { Count: > 0 } unfinished)
+                return Error.Conflict("site_has_work", names: unfinished);
             if (!active && !await scope.Db.Sites.AnyAsync(s => s.Active && s.Id != siteId, cancel)) return Error.Conflict("last_site");
             site.Active = active;
             scope.Audit(active ? "site.reopened" : "site.closed", site.Code);

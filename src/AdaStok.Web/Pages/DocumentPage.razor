@@ -18,6 +18,10 @@
     <dl class="facts">
         <div><dt>@L("Status", "Status")</dt><dd>@(View.PostedAt is { } at ? $"{L("Saved by", "Disimpan oleh")} {View.PostedBy}, {At(at, Shell.TimeZone)}" : View.State == DocumentState.Void ? L("Discarded. Stock did not change.", "Dibuang. Stok tidak berubah.") : L("Draft. Stock has not changed.", "Draf. Stok belum berubah."))</dd></div>
         <div><dt>@L("Date", "Tanggal")</dt><dd>@Day(View.OccurredOn)</dd></div>
+        @if (View.Kind == DocumentKind.Adjustment)
+        {
+            <div><dt>@L("Checked by", "Diperiksa oleh")</dt><dd>@if (View.CountId is { } count) { <a href="/b/@Shell.TenantId/counts/@count/review">@L("See the count", "Lihat hitungannya")</a> } else { @L("Direct owner correction. Nobody else checked it.", "Koreksi langsung oleh pemilik. Tidak ada orang lain yang memeriksanya.") }</dd></div>
+        }
         @if (View.Supplier is not null) { <div><dt>@L("From", "Dari")</dt><dd>@View.Supplier, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")</dd></div> }
         @if (View.Cancels is { } cancelled) { <div><dt>@L("Cancels", "Membatalkan")</dt><dd><a href="@Url(cancelled)">@Lang.Kind(cancelled.Kind) @cancelled.Number</a></dd></div> }
         @if (View.Replaces is { } old) { <div><dt>@L("Replaces", "Menggantikan")</dt><dd><a href="@Url(old)">@old.Number</a></dd></div> }

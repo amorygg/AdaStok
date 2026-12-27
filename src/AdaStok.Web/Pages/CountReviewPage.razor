@@ -1,0 +1,105 @@
+@{
+    var differing = View.Lines.Where(l => l.Difference != 0).ToList();
+    var same = View.Lines.Where(l => l.Difference == 0).ToList();
+}
+<Frame Shell="Shell" Site="View.Site" Title="@($"{L("Count", "Hitung")} {View.Number}")">
+    @if (Said is not null) { <p class="done" role="status">@Said</p> }
+    <Problem Error="Error" Title="@L("Not approved", "Belum disetujui")" LinkToField="@(Error?.Field is not null)" />
+    @if (View.State == CountState.Agreed)
+    {
+        <section class="tray"><h2>@L("Everything matched", "Semua cocok")</h2><p>@L($"{View.Counter} counted {View.Lines.Count} items. No correction was needed.", $"{View.Counter} menghitung {View.Lines.Count} barang. Tidak perlu koreksi.")</p></section>
+    }
+    else if (View.State == CountState.Posted)
+    {
+        <section class="tray">
+            <h2>@L("Stock was corrected", "Stok sudah dikoreksi")</h2>
+            <p>@View.Reviewer, @(View.ClosedAt is { } at ? At(at, Shell.TimeZone) : ""): @View.Reason</p>
+            <p>@(View.Independent ? L("Approved by someone who did not count.", "Disetujui oleh orang yang tidak ikut menghitung.") : L("Direct owner correction. The person who counted also approved it.", "Koreksi langsung oleh pemilik. Yang menghitung juga yang menyetujui."))</p>
+            @if (View.Correction is { } link) { <p><a href="/b/@Shell.TenantId/documents/@link.Id">@Lang.Kind(link.Kind) @link.Number</a></p> }
+        </section>
+    }
+    <h2>@L($"Differences: {differing.Count}", $"Selisih: {differing.Count}")</h2>
+    @if (differing.Count > 0)
+    {
+        <table>
+            <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("AdaStok had", "Menurut AdaStok")</th><th scope="col">@L("Counted", "Dihitung")</th><th scope="col">@L("Difference", "Selisih")</th></tr></thead>
+            <tbody>
+                @foreach (var line in differing)
+                {
+                    <tr>
+                        <th scope="row">
+                            <a href="/b/@Shell.TenantId/stock/@line.Item.Id?site=@View.Site.Id">@ItemLine.Name(line.Item)</a>
+                            <span class="hint">@line.Item.Code · @line.CountedBy, @At(line.CountedAt, Shell.TimeZone)@(line.AddedByCounter ? $" · {L("found by the counter", "ditemukan penghitung")}" : "")</span>
+                            @foreach (var old in line.Earlier)
+                            {
+                                <span class="hint">@L($"Earlier: {Quantity(old.Counted, line.Item.BaseUnit, Shell.Locale)} by {old.CountedBy}", $"Sebelumnya: {Quantity(old.Counted, line.Item.BaseUnit, Shell.Locale)} oleh {old.CountedBy}"), @(old.Outcome == AttemptOutcome.StockMoved ? L("stock moved", "stok berubah") : L("sent back", "dikembalikan"))</span>
+                            }
+                        </th>
+                        <td data-label="@L("AdaStok had", "Menurut AdaStok")">@Quantity(line.Expected, line.Item.BaseUnit, Shell.Locale)</td>
+                        <td data-label="@L("Counted", "Dihitung")">@Quantity(line.Counted, line.Item.BaseUnit, Shell.Locale)</td>
+                        <td data-label="@L("Difference", "Selisih")"><strong>@Signed(line.Difference, Shell.Locale)</strong></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    @if (same.Count > 0)
+    {
+        <details class="more">
+            <summary>@L($"{same.Count} items matched", $"{same.Count} barang cocok")</summary>
+            <ul>@foreach (var line in same) { <li>@line.Item.Code · @ItemLine.Name(line.Item): @Quantity(line.Counted, line.Item.BaseUnit, Shell.Locale)</li> }</ul>
+        </details>
+    }
+    @if (View.State == CountState.Review)
+    {
+        @if (View.MayApprove)
+        {
+            @if (View.CountedByMe)
+            {
+                <p class="note">@L("You counted this yourself. Your approval is recorded as a direct owner correction, not as a check by a second person.", "Anda sendiri yang menghitung ini. Persetujuan Anda dicatat sebagai koreksi langsung oleh pemilik, bukan pemeriksaan orang kedua.")</p>
+            }
+            <form method="post" action="@Url("approve")">
+                <AntiforgeryToken />
+                <input type="hidden" name="Version" value="@View.Version" />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <Field Name="Reason" Label="@L("What explains the difference?", "Apa penyebab selisihnya?")" Hint="@L("For example: broken, not recorded, or cause unknown after checking.", "Misalnya: rusak, tidak tercatat, atau penyebab tidak diketahui setelah diperiksa.")" Error="Error" maxlength="300" required />
+                <button class="primary">@L($"Correct {differing.Count} items", $"Koreksi {differing.Count} barang")</button>
+            </form>
+        }
+        else
+        {
+            <p class="note">@L("You helped count this, so someone else who can approve corrections has to decide.", "Anda ikut menghitung ini, jadi orang lain yang bisa menyetujui koreksi harus memutuskan.")</p>
+        }
+        <details class="more" open="@(Error?.Field == "BackReason")">
+            <summary>@L("Ask for another count", "Minta hitung ulang")</summary>
+            <form method="post" action="@Url("send-back")">
+                <AntiforgeryToken />
+                <Field Name="BackReason" Label="@L("What looks wrong?", "Apa yang tampak salah?")" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Send back to the counter", "Kembalikan ke penghitung")</button>
+            </form>
+        </details>
+        <form method="post" action="@Url("discard")">
+            <AntiforgeryToken />
+            <button class="danger">@L("Discard this count", "Buang hitungan ini")</button>
+        </form>
+    }
+    <p><a href="/b/@Shell.TenantId/counts">@L("All counts", "Semua hitungan")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public CountReview View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+
+    private string Url(string path) => $"/b/{Shell.TenantId}/counts/{View.Id}/{path}";
+
+    private string? Said => Done switch
+    {
+        "count_approved" => L("Approved. Stock is up to date.", "Disetujui. Stok sudah diperbarui."),
+        "count_agreed" => L("Count finished. The shelf matches AdaStok.", "Hitungan selesai. Rak cocok dengan AdaStok."),
+        "count_handed_in" => L("Count handed in.", "Hitungan diserahkan."),
+        "count_moved_on" => L("This count already moved on. Here is where it stands.", "Hitungan ini sudah berlanjut. Ini keadaannya sekarang."),
+        _ => null,
+    };
+}

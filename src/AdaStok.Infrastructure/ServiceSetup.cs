@@ -27,6 +27,7 @@ public static class ServiceSetup
         services.AddSingleton<OpeningImports>();
         services.AddSingleton<StockViews>();
         services.AddSingleton<StockWork>();
+        services.AddSingleton<Counts>();
         return services;
     }
 }

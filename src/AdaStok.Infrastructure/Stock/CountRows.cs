@@ -1,0 +1,67 @@
+using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Tenancy;
+
+namespace AdaStok.Infrastructure.Stock;
+
+/// <summary>Agreed means the shelf matched the records, so nothing was posted.</summary>
+public enum CountState { Counting, Review, Posted, Agreed, Discarded }
+
+public sealed class StockCount : TenantRow
+{
+    public Guid Id { get; set; }
+    public required string Number { get; set; }
+    public Guid SiteId { get; set; }
+    public CountState State { get; set; }
+    public Guid CreatedById { get; set; }
+    public Guid CounterId { get; set; }
+    /// <summary>The counter cannot look these items up anywhere until the count is handed in.</summary>
+    public bool Strict { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? SubmittedAt { get; set; }
+    public Guid? ReviewerId { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+    public string? Reason { get; set; }
+    public int Version { get; set; } = 1;
+    public Site Site { get; set; } = null!;
+    public Membership Counter { get; set; } = null!;
+    public Membership? Reviewer { get; set; }
+}
+
+/// <summary>
+/// Expected and SnapshotVersion are the balance when counting of this item began. If the version has moved on, the
+/// count says nothing about the current stock and has to be repeated.
+/// </summary>
+public sealed class CountLine : TenantRow
+{
+    public Guid Id { get; set; }
+    public Guid CountId { get; set; }
+    public Guid SkuId { get; set; }
+    public Guid LocationId { get; set; }
+    public int Attempt { get; set; } = 1;
+    public decimal Expected { get; set; }
+    public long SnapshotVersion { get; set; }
+    /// <summary>Null means nobody counted. Zero means somebody looked and found none.</summary>
+    public decimal? Counted { get; set; }
+    /// <summary>What was typed for each pack, so an unfinished count can be continued.</summary>
+    public Dictionary<string, string> Entries { get; set; } = [];
+    public Guid? CountedById { get; set; }
+    public DateTimeOffset? CountedAt { get; set; }
+    public bool AddedByCounter { get; set; }
+    public Sku Sku { get; set; } = null!;
+    public Membership? CountedBy { get; set; }
+}
+
+public enum AttemptOutcome { StockMoved, SentBack, Accepted }
+
+/// <summary>A finished observation. It stays even when the item had to be counted again.</summary>
+public sealed class CountAttempt : TenantRow
+{
+    public Guid LineId { get; set; }
+    public int Attempt { get; set; }
+    public decimal Expected { get; set; }
+    public decimal Counted { get; set; }
+    public Guid CountedById { get; set; }
+    public DateTimeOffset CountedAt { get; set; }
+    public AttemptOutcome Outcome { get; set; }
+    public Membership CountedBy { get; set; } = null!;
+}

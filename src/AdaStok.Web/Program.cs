@@ -128,6 +128,7 @@ app.MapCatalog();
 app.MapImports();
 app.MapStock();
 app.MapWork();
+app.MapCounts();
 app.Run();
 
 public partial class Program;
