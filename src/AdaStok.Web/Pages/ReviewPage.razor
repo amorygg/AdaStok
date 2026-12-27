@@ -1,0 +1,67 @@
+@{
+    var receiving = View.Kind == DocumentKind.Receipt;
+    var blank = View.Lines.Any(l => l.Quantity is null or 0);
+    var units = View.Lines.Select(l => l.Item.BaseUnit).Distinct().ToList();
+    // One unit can be added up. Kilos and pieces cannot, so then the button counts items.
+    var total = units is [var unit] ? Quantity(View.Lines.Sum(l => l.Quantity ?? 0), unit, Shell.Locale) : L($"{View.Lines.Count} items", $"{View.Lines.Count} barang");
+}
+<Frame Shell="Shell" Site="View.Site" Title="@(receiving ? L("Review the delivery", "Tinjau kiriman") : L("Review goods out", "Tinjau barang keluar"))">
+    <Problem Error="Error" LinkToField="@(Error?.Field == "SeparateReason")" />
+    <DraftHeading View="View" />
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered", "Ditulis")</th><th scope="col">@L("Stock changes by", "Stok berubah")</th><th scope="col">@L("Stock before and after", "Stok sebelum dan sesudah")</th></tr></thead>
+        <tbody>
+            @foreach (var line in View.Lines)
+            {
+                <tr>
+                    <th scope="row">@ItemLine.Name(line.Item) <span class="hint">@line.Item.Code</span></th>
+                    <td data-label="@L("Entered", "Ditulis")">@(line.Entered is { } entered ? line.Pack.IsBase ? Quantity(entered, line.Item.BaseUnit, Shell.Locale) : $"{Numbers.Format(entered, Shell.Locale)} {line.Pack.Label} × {Numbers.Format(line.Pack.Factor, Shell.Locale)}" : L("Nothing yet", "Belum diisi"))</td>
+                    <td data-label="@L("Stock changes by", "Stok berubah")"><strong>@(line.Quantity is { } quantity ? $"{Signed(receiving ? quantity : -quantity, Shell.Locale)} {Unit(line.Item.BaseUnit, quantity)}" : "")</strong></td>
+                    <td data-label="@L("Stock before and after", "Stok sebelum dan sesudah")">
+                        @if (line.OnHand is { } before && line.After is { } after)
+                        {
+                            @(L($"{Numbers.Format(before, Shell.Locale)} to {Numbers.Format(after, Shell.Locale)}", $"{Numbers.Format(before, Shell.Locale)} menjadi {Numbers.Format(after, Shell.Locale)}"))
+                            @if (after < 0) { <span class="wrong">@L("Not enough stock", "Stok tidak cukup")</span> }
+                        }
+                        else
+                        {
+                            @L("Hidden while you count this item", "Disembunyikan selama Anda menghitung barang ini")
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (blank)
+    {
+        <div class="problem"><strong>@L("Some quantities are missing", "Beberapa jumlah belum diisi")</strong><p>@L("Enter each quantity, or remove the line.", "Isi setiap jumlah, atau hapus barisnya.")</p></div>
+    }
+    else if (View.NotEnough)
+    {
+        <div class="problem"><strong>@L("There is not enough stock", "Stok tidak cukup")</strong><p>@L("Lower the quantity, or count the item if the shelf shows more than AdaStok.", "Kurangi jumlahnya, atau hitung barangnya jika di rak lebih banyak daripada di AdaStok.")</p></div>
+    }
+    else
+    {
+        <form method="post" action="/b/@Shell.TenantId/drafts/@View.Id/confirm">
+            <AntiforgeryToken />
+            <input type="hidden" name="Version" value="@View.Version" />
+            <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+            @if (View.LooksLike.Count > 0)
+            {
+                <div class="problem">
+                    <strong>@L("This may already be saved", "Ini mungkin sudah tersimpan")</strong>
+                    <p>@L("Same supplier and same goods without a slip:", "Pemasok dan barang yang sama tanpa surat jalan:") @foreach (var link in View.LooksLike) { <a href="/b/@Shell.TenantId/documents/@link.Id">@link.Number</a><text> </text> }</p>
+                </div>
+                <Field Name="SeparateReason" Label="@L("If this is another delivery, say how you know", "Jika ini kiriman lain, tulis bagaimana Anda tahu")" Error="Error" maxlength="300" required />
+            }
+            <button class="primary">@(receiving ? L($"Receive {total}", $"Terima {total}") : L($"Take out {total}", $"Keluarkan {total}"))</button>
+        </form>
+    }
+    <p><a href="/b/@Shell.TenantId/drafts/@View.Id">@L("Edit quantities", "Ubah jumlah")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public DraftView View { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+}

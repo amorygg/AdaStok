@@ -30,7 +30,7 @@
                 @foreach (var m in View.Movements)
                 {
                     <tr>
-                        <th scope="row"><a href="/b/@Shell.TenantId/documents/@m.DocumentId">@Lang.Kind(m.Kind) @m.Number</a> @if (m.Reason is not null) { <span class="hint">@m.Reason</span> }</th>
+                        <th scope="row"><a href="/b/@Shell.TenantId/documents/@m.DocumentId">@Lang.Kind(m.Kind) @m.Number</a> @if (m.Reason is not null) { <span class="hint">@(m.Kind == DocumentKind.Issue ? IssueReason(m.Reason) : m.Reason)</span> }</th>
                         <td data-label="@L("Change", "Perubahan")"><strong>@Signed(m.Change, Shell.Locale)</strong></td>
                         <td data-label="@L("Left", "Sisa")">@Numbers.Format(m.After, Shell.Locale)</td>
                         <td data-label="@L("Who and when", "Siapa dan kapan")">@m.Actor, @At(m.At, Shell.TimeZone)</td>

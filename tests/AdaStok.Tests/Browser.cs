@@ -82,7 +82,8 @@ public sealed class Browser
 
     public Browser(TestApp app, string language)
     {
-        _client = app.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        // The factory remembers its clients in a plain list, which parallel tests would corrupt.
+        lock (app) _client = app.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         _client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
     }
 

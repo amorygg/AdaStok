@@ -30,9 +30,40 @@ public sealed class Document : TenantRow
     public DateOnly OccurredOn { get; set; }
     public string? Reason { get; set; }
     public Guid? ImportJobId { get; set; }
+    public Guid? SupplierId { get; set; }
+    /// <summary>The number printed on the supplier's slip. Empty when the delivery came without one, never a made-up word.</summary>
+    public string? SlipNo { get; set; }
+    public string? Note { get; set; }
+    /// <summary>Why this delivery is a second one, when an earlier delivery looks the same.</summary>
+    public string? SeparateReason { get; set; }
+    /// <summary>The cancelled document this one was entered again for.</summary>
+    public Guid? ReplacesId { get; set; }
+    /// <summary>The only person who may change this draft. Someone else must take it over first, which is recorded.</summary>
+    public Guid AssignedToId { get; set; }
+    public bool ScanAddsOne { get; set; }
+    public Guid? LastScanKey { get; set; }
     public int Version { get; set; } = 1;
     public Membership CreatedBy { get; set; } = null!;
+    public Membership AssignedTo { get; set; } = null!;
     public Site Site { get; set; } = null!;
+    public Supplier? Supplier { get; set; }
+}
+
+public sealed class Supplier : TenantRow
+{
+    public Guid Id { get; set; }
+    public required string Name { get; set; }
+    public required string NameKey { get; set; }
+}
+
+/// <summary>Reserves a supplier's slip number for one delivery. Cancelling the delivery releases it for the corrected entry.</summary>
+public sealed class SlipClaim : TenantRow
+{
+    public Guid Id { get; set; }
+    public Guid SupplierId { get; set; }
+    public required string SlipKey { get; set; }
+    public Guid DocumentId { get; set; }
+    public DateTimeOffset? ReleasedAt { get; set; }
 }
 
 /// <summary>The factor is copied from the pack, so the line keeps its meaning after the pack is retired.</summary>
@@ -47,6 +78,7 @@ public sealed class DocumentLine : TenantRow
     public decimal? Entered { get; set; }
     public decimal Factor { get; set; }
     public decimal? Quantity { get; set; }
+    public bool Removed { get; set; }
     public Pack Pack { get; set; } = null!;
     public Sku Sku { get; set; } = null!;
 }

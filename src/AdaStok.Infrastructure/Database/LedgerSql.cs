@@ -60,6 +60,24 @@ internal static class LedgerSql
             """);
     }
 
+    /// <summary>A saved or discarded document never changes again. A mistake is cancelled with a new document.</summary>
+    public static void FreezeFinishedDocuments(this MigrationBuilder migration) =>
+        migration.Sql("""
+            CREATE FUNCTION adastok.keep_finished_document() RETURNS trigger LANGUAGE plpgsql AS $body$
+            BEGIN
+              IF OLD.state <> 'draft' THEN RAISE EXCEPTION 'Document % is finished', OLD.number USING ERRCODE = '55000'; END IF;
+              RETURN NEW;
+            END $body$;
+            CREATE TRIGGER finished_document BEFORE UPDATE ON adastok.documents FOR EACH ROW EXECUTE FUNCTION adastok.keep_finished_document();
+            CREATE FUNCTION adastok.keep_finished_lines() RETURNS trigger LANGUAGE plpgsql AS $body$
+            BEGIN
+              IF NOT EXISTS (SELECT FROM adastok.documents d WHERE d.tenant_id = NEW.tenant_id AND d.id = NEW.document_id AND d.state = 'draft')
+              THEN RAISE EXCEPTION 'The document of this line is finished' USING ERRCODE = '55000'; END IF;
+              RETURN NEW;
+            END $body$;
+            CREATE TRIGGER finished_lines BEFORE INSERT OR UPDATE ON adastok.document_lines FOR EACH ROW EXECUTE FUNCTION adastok.keep_finished_lines();
+            """);
+
     /// <summary>Gives sites created before this version their sellable location.</summary>
     public static void AddMissingLocations(this MigrationBuilder migration) =>
         migration.Sql("""

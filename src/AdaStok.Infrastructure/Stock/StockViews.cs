@@ -16,8 +16,10 @@ public sealed record SiteStock(SiteView Site, decimal OnHand);
 public sealed record StockItem(ItemRow Item, IReadOnlyList<PackView> Packs, SiteView Site, decimal OnHand, long Version, IReadOnlyList<SiteStock> Sites, IReadOnlyList<MovementRow> Movements, long? NextBefore, bool MayCorrect);
 
 public sealed record DocumentLineView(int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal Factor, decimal? Quantity, decimal? Change, decimal? After);
-public sealed record DocumentView(Guid Id, DocumentKind Kind, string Number, DocumentState State, SiteView Site, string CreatedBy, DateTimeOffset CreatedAt, DateOnly OccurredOn, string? Reason,
-    string? PostedBy, DateTimeOffset? PostedAt, IReadOnlyList<DocumentLineView> Lines);
+public sealed record DocumentLink(Guid Id, DocumentKind Kind, string Number);
+public sealed record DocumentView(Guid Id, DocumentKind Kind, string Number, DocumentState State, SiteView Site, string CreatedBy, DateTimeOffset CreatedAt, DateOnly OccurredOn, string? Reason, string? Note,
+    string? Supplier, string? SlipNo, string? SeparateReason, string? PostedBy, DateTimeOffset? PostedAt, IReadOnlyList<DocumentLineView> Lines,
+    DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace);
 
 public sealed record LedgerCheck(int Positions, IReadOnlyList<string> Differences);
 
@@ -74,11 +76,19 @@ public sealed class StockViews(TenantGate gate)
         gate.RunAsync<DocumentView>(caller, tenantId, ToRead, async scope =>
         {
             var db = scope.Db;
-            var document = await db.Documents.AsNoTracking().Include(d => d.Site).Include(d => d.CreatedBy).SingleOrDefaultAsync(d => d.Id == documentId, cancel);
+            var document = await db.Documents.AsNoTracking().Include(d => d.Site).Include(d => d.CreatedBy).Include(d => d.Supplier).SingleOrDefaultAsync(d => d.Id == documentId, cancel);
             if (document is null || !scope.Can(Permissions.ReadStock, document.SiteId)) return Error.NotFound;
-            var posting = await db.Postings.AsNoTracking().Where(p => p.DocumentId == documentId).Select(p => new { p.Id, p.PostedAt, Actor = p.Actor.DisplayName }).SingleOrDefaultAsync(cancel);
+            var posting = await db.Postings.AsNoTracking().Where(p => p.DocumentId == documentId).Select(p => new { p.Id, p.PostedAt, p.ReversesId, Actor = p.Actor.DisplayName }).SingleOrDefaultAsync(cancel);
+            Task<DocumentLink?> Link(IQueryable<Document> which) => which.Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleOrDefaultAsync(cancel);
+            var cancelledBy = posting is null ? null : await Link(db.Postings.Where(p => p.ReversesId == posting.Id).Select(p => p.Document));
+            var replacedBy = await Link(db.Documents.Where(d => d.ReplacesId == documentId && d.State != DocumentState.Void));
+            var canBeUndone = document is { State: DocumentState.Posted, Kind: DocumentKind.Receipt or DocumentKind.Issue };
             return new DocumentView(document.Id, document.Kind, document.Number, document.State, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active), document.CreatedBy.DisplayName, document.CreatedAt,
-                document.OccurredOn, document.Reason, posting?.Actor, posting?.PostedAt, await LinesAsync(db, documentId, cancel));
+                document.OccurredOn, document.Reason, document.Note, document.Supplier?.Name, document.SlipNo, document.SeparateReason, posting?.Actor, posting?.PostedAt, await LinesAsync(db, documentId, cancel),
+                cancelledBy, posting?.ReversesId is { } undone ? await Link(db.Postings.Where(p => p.Id == undone).Select(p => p.Document)) : null,
+                document.ReplacesId is { } replaced ? await Link(db.Documents.Where(d => d.Id == replaced)) : null, replacedBy,
+                canBeUndone && cancelledBy is null && scope.Can(Permissions.ApproveAdjustment, document.SiteId),
+                canBeUndone && cancelledBy is not null && replacedBy is null && scope.Can(StockWork.PermissionFor(document.Kind), document.SiteId));
         }, cancel);
 
     /// <summary>Rebuilds every balance from its movements and lists the items that do not agree.</summary>
@@ -89,7 +99,7 @@ public sealed class StockViews(TenantGate gate)
 
     internal static async Task<IReadOnlyList<DocumentLineView>> LinesAsync(TenantDb db, Guid documentId, CancellationToken cancel)
     {
-        var lines = await db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == documentId).OrderBy(l => l.LineNo).Take(500).ToListAsync(cancel);
+        var lines = await db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == documentId && !l.Removed).OrderBy(l => l.LineNo).Take(500).ToListAsync(cancel);
         var ids = lines.Select(l => l.SkuId).Distinct().ToList();
         var items = (await Items.RowsAsync(db.Skus.Where(s => ids.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
         var packs = await Items.PacksAsync(db, ids, cancel);

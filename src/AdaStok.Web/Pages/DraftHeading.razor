@@ -1,0 +1,15 @@
+<dl class="facts">
+    @if (View.Kind == DocumentKind.Receipt)
+    {
+        <div><dt>@L("From", "Dari")</dt><dd><strong>@View.Supplier</strong>, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")</dd></div>
+    }
+    else
+    {
+        <div><dt>@L("Reason", "Alasan")</dt><dd><strong>@IssueReason(View.Reason)</strong>@(View.Note is null ? "" : $". {View.Note}")</dd></div>
+    }
+    <div><dt>@L("Date and number", "Tanggal dan nomor")</dt><dd>@Day(View.OccurredOn), @View.Number@(View.Replaces is null ? "" : $", {L("replaces", "menggantikan")} {View.Replaces.Number}")</dd></div>
+</dl>
+
+@code {
+    [Parameter, EditorRequired] public DraftView View { get; set; } = null!;
+}

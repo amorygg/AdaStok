@@ -37,6 +37,8 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Posting> Postings => Set<Posting>();
     public DbSet<Movement> Movements => Set<Movement>();
     public DbSet<Balance> Balances => Set<Balance>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<SlipClaim> SlipClaims => Set<SlipClaim>();
     public DbSet<CommandReceipt> CommandReceipts => Set<CommandReceipt>();
     public DbSet<LedgerMismatch> LedgerMismatches => Set<LedgerMismatch>();
 
@@ -252,10 +254,32 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.Property(x => x.Reason).HasMaxLength(300);
             b.HasOne(x => x.Site).WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CreatedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.AssignedTo).WithMany().HasForeignKey(x => new { x.TenantId, x.AssignedToId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Supplier).WithMany().HasForeignKey(x => new { x.TenantId, x.SupplierId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ReplacesId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.ReplacesId }).IsUnique().HasFilter("replaces_id IS NOT NULL AND state <> 'void'").HasDatabaseName("one_replacement");
+            b.Property(x => x.SlipNo).HasMaxLength(60);
+            b.Property(x => x.Note).HasMaxLength(300);
+            b.Property(x => x.SeparateReason).HasMaxLength(300);
             b.HasOne<ImportJob>().WithMany().HasForeignKey(x => new { x.TenantId, x.ImportJobId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             b.HasIndex(x => new { x.TenantId, x.Kind, x.State, x.CreatedAt });
             b.HasIndex(x => new { x.TenantId, x.ImportJobId, x.SiteId }).IsUnique().HasFilter("import_job_id IS NOT NULL").HasDatabaseName("one_opening_document");
+        });
+        model.Entity<Supplier>(b =>
+        {
+            Owned(b, "suppliers");
+            b.Property(x => x.Name).HasMaxLength(100);
+            b.Property(x => x.NameKey).HasMaxLength(100);
+            b.HasIndex(x => new { x.TenantId, x.NameKey }).IsUnique();
+        });
+        model.Entity<SlipClaim>(b =>
+        {
+            Owned(b, "supplier_slip_claims");
+            b.Property(x => x.SlipKey).HasMaxLength(60);
+            b.HasOne<Supplier>().WithMany().HasForeignKey(x => new { x.TenantId, x.SupplierId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.SupplierId, x.SlipKey }).IsUnique().HasFilter("released_at IS NULL").HasDatabaseName("one_receipt_per_slip");
         });
         model.Entity<DocumentLine>(b =>
         {
@@ -269,6 +293,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne(x => x.Pack).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.DocumentId, x.LineNo }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.DocumentId, x.PackId }).IsUnique().HasFilter("NOT removed").HasDatabaseName("one_line_per_pack");
         });
         model.Entity<Posting>(b =>
         {

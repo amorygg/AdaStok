@@ -1,9 +1,28 @@
 <Frame Shell="Shell" Site="View.Site" Title="@($"{Lang.Kind(View.Kind)} {View.Number}")">
     <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="false" Title="@L("Not cancelled", "Belum dibatalkan")" />
+    @if (View.CancelledBy is { } by)
+    {
+        <section class="tray">
+            <h2>@L("This was cancelled", "Dokumen ini dibatalkan")</h2>
+            <p>@L("Stock was put back by", "Stok dikembalikan oleh") <a href="@Url(by)">@by.Number</a>.@if (View.ReplacedBy is { } next) { <text> @L("Entered again as", "Dimasukkan lagi sebagai") <a href="@Url(next)">@next.Number</a>.</text> }</p>
+            @if (View.MayReplace)
+            {
+                <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/replace">
+                    <AntiforgeryToken />
+                    <button class="primary">@L("Enter it again, corrected", "Masukkan lagi dengan benar")</button>
+                </form>
+            }
+        </section>
+    }
     <dl class="facts">
         <div><dt>@L("Status", "Status")</dt><dd>@(View.PostedAt is { } at ? $"{L("Saved by", "Disimpan oleh")} {View.PostedBy}, {At(at, Shell.TimeZone)}" : View.State == DocumentState.Void ? L("Discarded. Stock did not change.", "Dibuang. Stok tidak berubah.") : L("Draft. Stock has not changed.", "Draf. Stok belum berubah."))</dd></div>
         <div><dt>@L("Date", "Tanggal")</dt><dd>@Day(View.OccurredOn)</dd></div>
-        @if (View.Reason is not null) { <div><dt>@L("Reason or source", "Alasan atau sumber")</dt><dd>@View.Reason</dd></div> }
+        @if (View.Supplier is not null) { <div><dt>@L("From", "Dari")</dt><dd>@View.Supplier, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")</dd></div> }
+        @if (View.Cancels is { } cancelled) { <div><dt>@L("Cancels", "Membatalkan")</dt><dd><a href="@Url(cancelled)">@Lang.Kind(cancelled.Kind) @cancelled.Number</a></dd></div> }
+        @if (View.Replaces is { } old) { <div><dt>@L("Replaces", "Menggantikan")</dt><dd><a href="@Url(old)">@old.Number</a></dd></div> }
+        @if (View.SeparateReason is not null) { <div><dt>@L("Why it is a separate delivery", "Mengapa ini kiriman terpisah")</dt><dd>@View.SeparateReason</dd></div> }
+        @if (View.Reason is not null) { <div><dt>@L("Reason or source", "Alasan atau sumber")</dt><dd>@(View.Kind == DocumentKind.Issue ? IssueReason(View.Reason) : View.Reason)@(View.Note is null ? "" : $". {View.Note}")</dd></div> }
     </dl>
     <table>
         <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered as", "Ditulis sebagai")</th><th scope="col">@L("Change in stock", "Perubahan stok")</th><th scope="col">@L("Left", "Sisa")</th></tr></thead>
@@ -19,6 +38,23 @@
             }
         </tbody>
     </table>
+    @if (View.State == DocumentState.Draft)
+    {
+        <p><a class="button primary" href="/b/@Shell.TenantId/drafts/@View.Id">@L("Continue this draft", "Lanjutkan draf ini")</a></p>
+    }
+    @if (View.MayCancel)
+    {
+        <details class="more" open="@(Error is not null)">
+            <summary>@L("Cancel this document", "Batalkan dokumen ini")</summary>
+            <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/cancel">
+                <AntiforgeryToken />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <p>@L("Cancelling puts the stock back with an opposite document. Both stay in the history. Use it when the entry was wrong, not when a customer brings goods back.", "Pembatalan mengembalikan stok dengan dokumen kebalikan. Keduanya tetap ada di riwayat. Gunakan jika catatannya salah, bukan saat pelanggan mengembalikan barang.")</p>
+                <Field Name="CancelReason" Label="@L("What was wrong?", "Apa yang salah?")" Error="Error" maxlength="300" required />
+                <button class="danger">@L("Cancel this document", "Batalkan dokumen ini")</button>
+            </form>
+        </details>
+    }
     <p><a href="/b/@Shell.TenantId/stock?site=@View.Site.Id">@L("Back to stock", "Kembali ke stok")</a></p>
 </Frame>
 
@@ -26,6 +62,9 @@
     [Parameter] public Shell Shell { get; set; } = null!;
     [Parameter] public DocumentView View { get; set; } = null!;
     [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+
+    private string Url(DocumentLink link) => $"/b/{Shell.TenantId}/documents/{link.Id}";
 
     private string Entry(decimal entered, DocumentLineView line) => line.Pack.IsBase ? Quantity(entered, line.Item.BaseUnit, Shell.Locale)
         : $"{Numbers.Format(entered, Shell.Locale)} {line.Pack.Label} × {Numbers.Format(line.Factor, Shell.Locale)}";

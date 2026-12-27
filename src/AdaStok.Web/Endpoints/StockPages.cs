@@ -1,3 +1,4 @@
+using AdaStok.Core;
 using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using AdaStok.Web.Pages;
@@ -32,10 +33,12 @@ internal static class StockPages
             var visit = await stock.ItemAsync(http.User.Caller(), tenant, item, site, before, cancel);
             return Reply.Show(http, visit, view => Reply.Page<StockItemPage>(new { visit.Shell, View = view, Older = before is not null, Pack = pack }));
         });
-        pages.MapGet("/documents/{document:guid}", async (Guid tenant, Guid document, string? done, HttpContext http, StockViews stock, CancellationToken cancel) =>
-        {
-            var visit = await stock.DocumentAsync(http.User.Caller(), tenant, document, cancel);
-            return Reply.Show(http, visit, view => Reply.Page<DocumentPage>(new { visit.Shell, View = view, Done = done }));
-        });
+        pages.MapGet("/documents/{document:guid}", (Guid tenant, Guid document, string? done, HttpContext http, StockViews stock, CancellationToken cancel) => DocumentAsync(tenant, document, http, stock, cancel, done));
+    }
+
+    internal static async Task<IResult> DocumentAsync(Guid tenant, Guid document, HttpContext http, StockViews stock, CancellationToken cancel, string? done = null, Error? error = null)
+    {
+        var visit = await stock.DocumentAsync(http.User.Caller(), tenant, document, cancel);
+        return Reply.Show(http, visit, view => Reply.Page<DocumentPage>(new { visit.Shell, View = view, Done = done, Error = error }, error is null ? 200 : Reply.StatusOf(error)));
     }
 }

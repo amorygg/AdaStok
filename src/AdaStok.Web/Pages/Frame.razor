@@ -61,6 +61,8 @@
     {
         yield return ("today", L("Today", "Hari ini"));
         if (Shell.Permissions.Contains(Permissions.ReadStock)) yield return ("stock", L("Stock", "Stok"));
+        if (Shell.Permissions.Contains(Permissions.Receive) && Shell.Modules.Contains(Modules.DirectReceipt)) yield return ("receive", L("Receive", "Terima"));
+        if (Shell.Permissions.Contains(Permissions.Issue) && Shell.Modules.Contains(Modules.DirectIssue)) yield return ("issue", L("Issue", "Keluar"));
     }
 
     internal static IEnumerable<(string Path, string Label)> Management(Shell shell)

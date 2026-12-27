@@ -1,0 +1,149 @@
+@{ var receiving = View.Kind == DocumentKind.Receipt; }
+<Frame Shell="Shell" Site="View.Site" Title="@(receiving ? L("What arrived?", "Apa yang datang?") : L("What is leaving?", "Apa yang keluar?"))">
+    <DraftHeading View="View" />
+    @if (!View.Mine)
+    {
+        <section class="tray">
+            <h2>@L($"{View.AssignedTo} is working on this", $"{View.AssignedTo} sedang mengerjakan ini")</h2>
+            <p>@L("Take it over only when they cannot finish it. The history will show who had it and why.", "Ambil alih hanya jika dia tidak bisa menyelesaikannya. Riwayat akan mencatat pemegang sebelumnya dan alasannya.")</p>
+            <Problem Error="Error" LinkToField="false" />
+            <form method="post" action="@Url("take-over")">
+                <AntiforgeryToken />
+                <Field Name="TakeOverReason" Label="@L("Why are you taking over?", "Mengapa Anda mengambil alih?")" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Take over", "Ambil alih")</button>
+            </form>
+        </section>
+    }
+    else
+    {
+        <Problem Error="Error" LinkToField="false" />
+        @if (Said is not null)
+        {
+            <div class="done" role="status">
+                @Said
+                @if (Done == "added_one" && Current is not null)
+                {
+                    <form method="post" action="@Url($"lines/{Current.Id}/undo")"><AntiforgeryToken /><button class="secondary">@L("Undo this scan", "Batalkan pindaian ini")</button></form>
+                }
+            </div>
+        }
+        <form class="find" method="post" action="@Url("scan")" data-scan>
+            <AntiforgeryToken />
+            <input type="hidden" name="ScanKey" value="@Guid.NewGuid()" />
+            <div class="field">
+                <label for="find">@L("Scan a pack, or type a code or name", "Pindai kemasan, atau ketik kode atau nama")</label>
+                <input id="find" name="Text" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus="@(Focus is null && Error is null)" />
+            </div>
+            <button class="secondary">@L("Add", "Tambah")</button>
+        </form>
+        <p class="note" role="status" data-waiting="@L("Saving # scans", "Menyimpan # pindaian")" data-offline="@L("No connection. # scans are waiting and will be sent when it returns. Keep this page open.", "Tidak ada koneksi. # pindaian menunggu dan akan dikirim saat koneksi kembali. Jangan tutup halaman ini.")" hidden></p>
+        @if (Scan is not null)
+        {
+            var offers = Scan.Choices.Count > 0 ? Scan.Choices : Scan.Similar;
+            <section class="tray" role="status">
+                <h2>@(Scan.Choices.Count > 0 ? L("Which pack is it?", "Kemasan yang mana?") : offers.Count > 0 ? L($"No exact match for {Scan.Text}", $"Tidak ada yang persis {Scan.Text}") : L($"No item uses {Scan.Text}", $"Tidak ada barang dengan {Scan.Text}"))</h2>
+                @if (offers.Count > 0)
+                {
+                    <p>@(Scan.Choices.Count > 0 ? L("Look at the pack and choose what it says.", "Lihat kemasannya dan pilih sesuai tulisannya.") : L("Choose one of these, or scan again.", "Pilih salah satu, atau pindai lagi."))</p>
+                    <form method="post" action="@Url("lines")">
+                        <AntiforgeryToken />
+                        <div class="offers">
+                            @foreach (var match in offers)
+                            {
+                                <button class="bin" name="Pack" value="@match.Pack.Id"><strong>@ItemLine.Contents(match.Pack, match.Item, Shell.Locale)</strong><span>@match.Item.Code · @ItemLine.Name(match.Item)@(match.Pack.RetiredAt is null ? "" : $" · {L("earlier size", "isi lama")}")</span></button>
+                            }
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <p>@L("Nothing was added. Check the code, or ask an owner to add the item.", "Tidak ada yang ditambahkan. Periksa kodenya, atau minta pemilik menambahkan barangnya.")</p>
+                }
+            </section>
+        }
+        @if (View.Lines.Count == 0)
+        {
+            <p>@L("Nothing on the list yet. Stock changes only after you review and confirm.", "Daftar masih kosong. Stok baru berubah setelah Anda meninjau dan mengonfirmasi.")</p>
+        }
+        else
+        {
+            <form method="post" action="@Url("quantities")" data-stay>
+                <AntiforgeryToken />
+                <ul class="rows lines">
+                    @foreach (var line in View.Lines)
+                    {
+                        <li>
+                            <div class="grow">
+                                <strong>@ItemLine.Name(line.Item)</strong>
+                                <p class="hint">@line.Item.Code · @ItemLine.Contents(line.Pack, line.Item, Shell.Locale)</p>
+                            </div>
+                            <div class="amount">
+                                <label for="q-@line.Id">@L($"How many {ItemLine.PackName(line.Pack)}?", $"Berapa {ItemLine.PackName(line.Pack)}?")<span class="unseen"> @line.Item.Code</span></label>
+                                <input id="q-@line.Id" name="q-@line.Id" type="text" inputmode="@(line.Pack.EntryScale == 0 ? "numeric" : "decimal")" value="@Value(line)" autocomplete="off" autofocus="@(Focus == line.Id)" aria-invalid="@(Wrong(line) ? "true" : null)" aria-describedby="@(Wrong(line) ? "problem" : null)" />
+                                @if (line.Quantity is { } quantity && !line.Pack.IsBase) { <span class="hint">= @Quantity(quantity, line.Item.BaseUnit, Shell.Locale)</span> }
+                            </div>
+                            <button class="quiet" form="remove-@line.Id">@L("Remove", "Hapus")<span class="unseen"> @line.Item.Code @ItemLine.PackName(line.Pack)</span></button>
+                        </li>
+                    }
+                </ul>
+                @* Enter presses the first button that belongs to a form. That must be this one, so the remove buttons belong to forms of their own below. *@
+                <div class="actions">
+                    <button class="secondary">@L("Save quantities", "Simpan jumlah")</button>
+                    <button class="primary" name="Next" value="review">@(receiving ? L("Review the delivery", "Tinjau kiriman") : L("Review", "Tinjau"))</button>
+                </div>
+            </form>
+        }
+        @foreach (var line in View.Lines)
+        {
+            <form id="remove-@line.Id" method="post" action="@Url($"lines/{line.Id}/remove")" hidden><AntiforgeryToken /></form>
+        }
+        <form method="post" action="@Url("mode")">
+            <AntiforgeryToken />
+            @if (View.ScanAddsOne)
+            {
+                <p><strong>@L("Every scan adds one pack.", "Setiap pindaian menambah satu kemasan.")</strong></p>
+                <button class="secondary" name="AddsOne" value="off">@L("Type quantities instead", "Ketik jumlah saja")</button>
+            }
+            else
+            {
+                <button class="secondary" name="AddsOne" value="on">@L("Count by scanning every pack", "Hitung dengan memindai setiap kemasan")</button>
+            }
+        </form>
+        <form method="post" action="@Url("discard")">
+            <AntiforgeryToken />
+            <button class="danger">@L("Discard this draft", "Buang draf ini")</button>
+        </form>
+    }
+    <script src="/scan.js" type="module"></script>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public DraftView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Guid? Line { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public ScanResult? Scan { get; set; }
+    [Parameter] public IReadOnlyDictionary<Guid, string>? Typed { get; set; }
+
+    private DraftLine? Current => View.Lines.FirstOrDefault(l => l.Id == Line);
+    // After a scan the next thing to type is that line's quantity. When scanning counts, stay on the scan field.
+    private Guid? Focus => Done is "line_added" or "line_there" ? Current?.Id : null;
+    private string Url(string path) => $"/b/{Shell.TenantId}/drafts/{View.Id}/{path}";
+    private bool Wrong(DraftLine line) => Error?.Field == line.Id.ToString();
+    private string? Value(DraftLine line) => Typed?.GetValueOrDefault(line.Id) ?? (line.Entered is { } entered ? Numbers.Format(entered, Shell.Locale) : null);
+
+    private string? Said => (Done, Current) switch
+    {
+        ("line_added", { } line) => L($"Added {line.Item.Code}. Enter how many.", $"{line.Item.Code} ditambahkan. Isi jumlahnya."),
+        ("line_there", { } line) => L($"{line.Item.Code} is already on the list. Change its quantity if there is more.", $"{line.Item.Code} sudah ada di daftar. Ubah jumlahnya jika lebih banyak."),
+        ("added_one", { Entered: { } count } line) => L($"{line.Item.Code}: {Numbers.Format(count, Shell.Locale)} {ItemLine.PackName(line.Pack)} now.", $"{line.Item.Code}: sekarang {Numbers.Format(count, Shell.Locale)} {ItemLine.PackName(line.Pack)}."),
+        ("quantities_saved", _) => L("Quantities saved on this draft. Stock has not changed.", "Jumlah tersimpan di draf ini. Stok belum berubah."),
+        ("line_removed", _) => L("Removed from the list.", "Dihapus dari daftar."),
+        ("scan_undone", _) => L("Last scan undone.", "Pindaian terakhir dibatalkan."),
+        ("slip_open", _) => L("This slip is already being entered. Here is that draft.", "Surat jalan ini sedang dimasukkan. Ini drafnya."),
+        ("copied", _) => L("Copied from the cancelled document. Correct it, then review.", "Disalin dari dokumen yang dibatalkan. Perbaiki, lalu tinjau."),
+        ("taken_over_work", _) => L("This draft is yours now.", "Draf ini sekarang Anda pegang."),
+        _ => null,
+    };
+}

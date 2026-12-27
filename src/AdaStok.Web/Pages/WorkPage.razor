@@ -1,0 +1,84 @@
+@{ var receiving = View.Kind == DocumentKind.Receipt; }
+<Frame Shell="Shell" Title="@(receiving ? L("Receive a delivery", "Terima barang") : L("Goods out", "Barang keluar"))">
+    <Problem Error="Error" Title="@L("Not started", "Belum dimulai")" />
+    @if (View.Drafts.Count > 0)
+    {
+        <h2>@L("Unfinished", "Belum selesai")</h2>
+        <ul class="rows">
+            @foreach (var draft in View.Drafts)
+            {
+                <li>
+                    <span class="bin code">@draft.SiteCode</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/drafts/@draft.Id">@(receiving ? $"{draft.Supplier}, {Slip(draft)}" : IssueReason(draft.Reason))</a>
+                        <p class="hint">@draft.Number · @(draft.Mine ? L("yours", "milik Anda") : draft.AssignedTo) · @At(draft.CreatedAt, Shell.TimeZone)</p>
+                    </div>
+                </li>
+            }
+        </ul>
+        <h2>@(receiving ? L("Start another delivery", "Mulai penerimaan lain") : L("Start another", "Mulai yang lain"))</h2>
+    }
+    <form method="post" action="/b/@Shell.TenantId/@(receiving ? "receive" : "issue")">
+        <AntiforgeryToken />
+        @if (View.Sites.Count == 1)
+        {
+            <input type="hidden" name="Site" value="@View.Sites[0].Id" />
+        }
+        else
+        {
+            <div class="field">
+                <label for="Site">@(receiving ? L("Where did it arrive?", "Tiba di mana?") : L("From which site?", "Dari lokasi mana?"))</label>
+                <select id="Site" name="Site" required>
+                    <option value="">@L("Choose a site", "Pilih lokasi")</option>
+                    @foreach (var site in View.Sites) { <option value="@site.Id" selected="@(site.Id == Typed?.SiteId)">@site.Code · @site.Name</option> }
+                </select>
+            </div>
+        }
+        @if (receiving)
+        {
+            <Field Name="Supplier" Label="@L("Supplier", "Pemasok")" Value="@Typed?.Supplier" Error="Error" maxlength="100" list="suppliers" autocomplete="off" required />
+            <datalist id="suppliers">@foreach (var name in View.Suppliers) { <option value="@name"></option> }</datalist>
+            <Field Name="SlipNo" Label="@L("Number on the delivery slip", "Nomor di surat jalan")" Hint="@L("Copy it as printed. It stops the same delivery from being entered twice.", "Salin seperti tercetak. Ini mencegah kiriman yang sama dimasukkan dua kali.")" Value="@Typed?.SlipNo" Error="Error" maxlength="60" autocomplete="off" spellcheck="false" />
+            <label class="choice"><input type="checkbox" name="WithoutSlip" value="on" checked="@(Typed?.WithoutSlip == true)" /><span>@L("The delivery came without a slip", "Kiriman datang tanpa surat jalan")</span></label>
+        }
+        else
+        {
+            <fieldset id="Reason">
+                <legend>@L("Why are the goods leaving?", "Mengapa barang keluar?")</legend>
+                @foreach (var reason in StockWork.IssueReasons)
+                {
+                    <label class="choice"><input type="radio" name="Reason" value="@reason" checked="@((Typed?.Reason ?? "sale") == reason)" required /><span>@IssueReason(reason)</span></label>
+                }
+            </fieldset>
+            <Field Name="Note" Label="@L("Note, needed for another reason", "Catatan, wajib untuk alasan lain")" Value="@Typed?.Note" Error="Error" maxlength="300" />
+        }
+        <Field Name="OccurredOn" Label="@L("Date", "Tanggal")" Type="date" Value="@((Typed?.OccurredOn ?? View.Today).ToString("yyyy-MM-dd"))" max="@View.Today.ToString("yyyy-MM-dd")" Error="Error" required />
+        <button class="primary">@(receiving ? L("Start receiving", "Mulai terima") : L("Choose the goods", "Pilih barang"))</button>
+    </form>
+    @if (View.Recent.Count > 0)
+    {
+        <h2>@L("Recently saved", "Baru disimpan")</h2>
+        <ul class="rows">
+            @foreach (var done in View.Recent)
+            {
+                <li>
+                    <span class="bin code">@done.SiteCode</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/documents/@done.Id">@(receiving ? $"{done.Supplier}, {Slip(done)}" : IssueReason(done.Reason))</a>
+                        @if (done.Cancelled) { <span class="state">@L("Cancelled", "Dibatalkan")</span> }
+                        <p class="hint">@done.Number · @done.AssignedTo · @At(done.CreatedAt, Shell.TimeZone)</p>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public WorkList View { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public StartWork? Typed { get; set; }
+
+    private static string Slip(WorkRow row) => row.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {row.SlipNo}";
+}

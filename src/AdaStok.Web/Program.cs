@@ -101,7 +101,7 @@ if (!app.Environment.IsDevelopment())
 app.Use((http, next) =>
 {
     var headers = http.Response.Headers;
-    headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+    headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
     headers.XContentTypeOptions = "nosniff";
     // Invitation and reset links carry secrets in the address.
     headers["Referrer-Policy"] = "same-origin";
@@ -127,6 +127,7 @@ app.MapBusinesses();
 app.MapCatalog();
 app.MapImports();
 app.MapStock();
+app.MapWork();
 app.Run();
 
 public partial class Program;

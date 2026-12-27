@@ -85,7 +85,7 @@ internal static class Ledger
         var document = new Document
         {
             TenantId = scope.TenantId, Id = Guid.CreateVersion7(), Kind = kind, Number = await NextNumberAsync(scope, kind, cancel), SiteId = siteId,
-            CreatedById = scope.Member.Id, CreatedAt = scope.Now, OccurredOn = occurredOn,
+            CreatedById = scope.Member.Id, AssignedToId = scope.Member.Id, CreatedAt = scope.Now, OccurredOn = occurredOn,
         };
         scope.Db.Documents.Add(document);
         return document;

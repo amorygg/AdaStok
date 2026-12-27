@@ -1,6 +1,7 @@
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Settings;
+using AdaStok.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 
 namespace AdaStok.Infrastructure.Tenancy;
@@ -39,6 +40,8 @@ public sealed class SettingsService(TenantGate gate)
             var next = Keep(current, proposed);
             if (next.Validate().FirstOrDefault() is { } invalid)
                 return invalid;
+            if (await OpenWorkAsync(scope, current, next, cancel) is { } open)
+                return open;
             if (restoredFrom is not null && !await scope.Db.SettingsVersions.AnyAsync(s => s.Revision == restoredFrom, cancel))
                 return Error.NotFound;
             var changes = current.ChangesTo(next);
@@ -59,8 +62,17 @@ public sealed class SettingsService(TenantGate gate)
         var grants = await TenantGate.ActiveGrantsAsync(scope.Db, scope.Now, null, cancel);
         var lost = current.EnabledModules.Except(next.EnabledModules).SelectMany(m => Modules.UsedBy.GetValueOrDefault(m, [])).ToHashSet();
         var affected = grants.Where(g => g.RoleKey != Roles.Owner && g.Permissions.Any(lost.Contains)).Select(g => g.MemberName).Distinct().Order().ToList();
-        var problem = next.Validate().FirstOrDefault() ?? AccessRules.Check(grants, next.SeparateReviewer);
+        var problem = next.Validate().FirstOrDefault() ?? AccessRules.Check(grants, next.SeparateReviewer) ?? await OpenWorkAsync(scope, current, next, cancel);
         return new SettingsPreview(scope.Settings.Revision, next, current.ChangesTo(next), affected, problem);
+    }
+
+    /// <summary>A feature with unfinished drafts cannot be switched off, because nobody could finish or discard them.</summary>
+    private static async Task<Error?> OpenWorkAsync(TenantScope scope, BusinessSettings current, BusinessSettings next, CancellationToken cancel)
+    {
+        var kinds = new[] { (Module: Modules.DirectReceipt, Kind: DocumentKind.Receipt), (Module: Modules.DirectIssue, Kind: DocumentKind.Issue) }
+            .Where(m => current.Has(m.Module) && !next.Has(m.Module)).Select(m => m.Kind).ToList();
+        var open = await scope.Db.Documents.Where(d => kinds.Contains(d.Kind) && d.State == DocumentState.Draft).OrderBy(d => d.Number).Select(d => d.Number).Take(5).ToListAsync(cancel);
+        return open.Count > 0 ? Error.Conflict("open_work", names: open) : null;
     }
 
     // The template a business started from is history, not a choice on the form.

@@ -97,6 +97,15 @@ public static class Lang
 
     public static string Signed(decimal change, string locale) => $"{(change < 0 ? "−" : "+")}{Numbers.Format(Math.Abs(change), locale)}";
 
+    public static string IssueReason(string? key) => key switch
+    {
+        "sale" => L("Sale", "Penjualan"),
+        "own_use" => L("Used in the shop", "Dipakai di toko"),
+        "sample" => L("Sample or gift", "Contoh atau hadiah"),
+        "other" => L("Another reason", "Alasan lain"),
+        _ => key ?? "",
+    };
+
     public static string Kind(DocumentKind kind) => kind switch
     {
         DocumentKind.Opening => L("Opening count", "Stok awal"),
@@ -204,6 +213,11 @@ public static class Lang
         "import.row_exclude" => L("Left out import rows", "Mengeluarkan baris impor"),
         "import.row_undo" => L("Undid a decision on an import row", "Membatalkan keputusan baris impor"),
         "import.row_confirm" => L("Kept an equal import row", "Mempertahankan baris impor yang sama"),
+        "stock.received" => L("Received a delivery", "Menerima barang"),
+        "stock.issued" => L("Took goods out", "Mengeluarkan barang"),
+        "stock.cancelled" => L("Cancelled a document", "Membatalkan dokumen"),
+        "work.discarded" => L("Discarded a draft", "Membuang draf"),
+        "work.taken_over" => L("Took over a draft", "Mengambil alih draf"),
         "stock.opening" => L("Added an opening count to stock", "Memasukkan stok awal ke stok"),
         "import.saved" => L("Saved an opening count", "Menyimpan stok awal"),
         "import.reopened" => L("Reopened an opening count", "Membuka lagi stok awal"),
@@ -232,6 +246,7 @@ public static class Lang
         "rows" => $"{L("Rows", "Jumlah baris")}: {value}",
         "positions" => $"{L("Opening quantities", "Jumlah stok awal")}: {value}",
         "note" => $"{L("Reason", "Alasan")}: {value}",
+        "by" => $"{L("Cancelled by", "Dibatalkan oleh")}: {value}",
         "from" => $"{L("Taken from", "Diambil dari")}: {value}",
         "version" => $"{L("Version", "Versi")}: {value}",
         "size" => $"{L("Contents", "Isi")}: {value.Replace(" > ", L(" to ", " menjadi "))}",
@@ -307,6 +322,29 @@ public static class Lang
         "quantity_range" => L("Enter a quantity of zero or more.", "Isi jumlah nol atau lebih."),
         "unit_unknown" => L("Choose a pack of this item.", "Pilih kemasan dari barang ini."),
         "opening_too_late" => L($"These items already moved at this site: {Names(error)}. Reopen this count, leave them out, and count them as a normal stock count instead.", $"Barang ini sudah bergerak di lokasi ini: {Names(error)}. Buka lagi hitungan ini, keluarkan barangnya, lalu hitung lewat hitungan stok biasa."),
+        "goods_gone" => L($"Part of these goods already left: {Names(error)}. Cancel the later document first, or correct the difference with a stock count.", $"Sebagian barang ini sudah keluar: {Names(error)}. Batalkan dokumen yang lebih baru dulu, atau perbaiki selisihnya lewat hitungan stok."),
+        "already_cancelled" => L("This document was already cancelled.", "Dokumen ini sudah dibatalkan."),
+        "cannot_cancel" => L("Only a saved delivery or goods-out document can be cancelled.", "Hanya penerimaan atau barang keluar yang sudah disimpan yang bisa dibatalkan."),
+        "cannot_replace" => L("Cancel the document before you enter it again.", "Batalkan dokumennya dulu sebelum memasukkannya lagi."),
+        "other_person_needed" => L("This business requires a second person. Ask someone else who can approve corrections to cancel it.", "Usaha ini mewajibkan orang kedua. Minta orang lain yang bisa menyetujui koreksi untuk membatalkannya."),
+        "slip_taken" => L($"This slip number is now used by {Names(error)}.", $"Nomor surat jalan ini sekarang dipakai oleh {Names(error)}."),
+        "work_date" => L("Choose a date within the last 60 days, not in the future.", "Pilih tanggal dalam 60 hari terakhir, bukan di masa depan."),
+        "supplier_required" => L("Enter the supplier's name.", "Isi nama pemasok."),
+        "slip_required" => L("Copy the number from the slip, or tick that the delivery came without one.", "Salin nomor dari surat jalan, atau centang bahwa kiriman datang tanpa surat jalan."),
+        "slip_both" => L("You entered a slip number and also ticked that there is none. Keep one of them.", "Anda mengisi nomor surat jalan dan juga mencentang tanpa surat jalan. Pilih salah satu."),
+        "slip_long" => L("The slip number can have up to 60 characters.", "Nomor surat jalan paling banyak 60 karakter."),
+        "issue_reason" => L("Choose why the goods are leaving.", "Pilih mengapa barang keluar."),
+        "issue_note" => L("Describe the other reason in the note.", "Jelaskan alasan lain itu di catatan."),
+        "item_not_received" => L($"{Names(error)} is archived, so it cannot be received. Restore it first.", $"{Names(error)} diarsipkan, jadi tidak bisa diterima. Aktifkan kembali dulu."),
+        "quantity_is_code" => L($"{Names(error)} looks like a barcode, not a quantity. Nothing was saved. Scan it in the scan field, and type the number of packs here.", $"{Names(error)} tampak seperti barcode, bukan jumlah. Tidak ada yang tersimpan. Pindai di kolom pindai, dan ketik jumlah kemasan di sini."),
+        "line_fraction" => L("This pack is counted whole. Enter a whole number, or add the loose units as their own line.", "Kemasan ini dihitung utuh. Isi angka bulat, atau tambahkan satuan lepas sebagai baris sendiri."),
+        "looks_received" => L($"A delivery with the same goods is already saved: {Names(error)}. Say how you know this is another one.", $"Kiriman dengan barang yang sama sudah tersimpan: {Names(error)}. Tulis bagaimana Anda tahu ini kiriman lain."),
+        "work_empty" or "work_blank" => L("Enter every quantity before you confirm. Nothing was saved to stock.", "Isi semua jumlah sebelum mengonfirmasi. Tidak ada yang masuk ke stok."),
+        "work_changed" => L("The draft changed after you opened this page. Check the quantities again.", "Draf berubah setelah Anda membuka halaman ini. Periksa jumlahnya lagi."),
+        "work_closed" => L("This draft is already finished.", "Draf ini sudah selesai."),
+        "work_full" => L("A document holds up to 200 lines. Save this one and start another.", "Satu dokumen memuat paling banyak 200 baris. Simpan yang ini dan mulai yang baru."),
+        "work_held" => L($"{Names(error)} is working on this draft. Take it over first.", $"{Names(error)} sedang mengerjakan draf ini. Ambil alih dulu."),
+        "open_work" => L($"Finish or discard these drafts before you switch the feature off: {Names(error)}.", $"Selesaikan atau buang draf ini sebelum mematikan fiturnya: {Names(error)}."),
         "not_enough" => L($"There is not enough stock of: {Names(error)}. Nothing was changed.", $"Stok tidak cukup untuk: {Names(error)}. Tidak ada yang berubah."),
         "command_reused" => L("This form was already used for something else. Open the page again.", "Formulir ini sudah dipakai untuk hal lain. Buka lagi halamannya."),
         "import_unresolved" => L("Some rows still need a decision. Nothing was saved.", "Masih ada baris yang perlu diputuskan. Tidak ada yang tersimpan."),
