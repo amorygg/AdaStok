@@ -1,0 +1,21 @@
+@if (Shell.Sites.Count > 1)
+{
+    <form class="inline" method="get" action="@Action">
+        <div class="field">
+            <label for="site">@L("Site", "Lokasi")</label>
+            <select id="site" name="site">
+                @foreach (var site in Shell.Sites)
+                {
+                    <option value="@site.Id" selected="@(site.Id == Site.Id)">@site.Code · @site.Name</option>
+                }
+            </select>
+        </div>
+        <button class="secondary">@L("Show this site", "Tampilkan lokasi ini")</button>
+    </form>
+}
+
+@code {
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
+    [Parameter, EditorRequired] public SiteView Site { get; set; } = null!;
+    [Parameter] public string Action { get; set; } = "";
+}

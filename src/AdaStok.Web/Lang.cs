@@ -4,6 +4,7 @@ using AdaStok.Core.Access;
 using AdaStok.Core.Catalog;
 using AdaStok.Core.Imports;
 using AdaStok.Core.Settings;
+using AdaStok.Infrastructure.Stock;
 
 namespace AdaStok.Web;
 
@@ -93,6 +94,17 @@ public static class Lang
 
     /// <summary>Always number and unit together, so a quantity is never read without knowing what it counts.</summary>
     public static string Quantity(decimal amount, string unit, string locale) => $"{Numbers.Format(amount, locale)} {Unit(unit, amount)}";
+
+    public static string Signed(decimal change, string locale) => $"{(change < 0 ? "−" : "+")}{Numbers.Format(Math.Abs(change), locale)}";
+
+    public static string Kind(DocumentKind kind) => kind switch
+    {
+        DocumentKind.Opening => L("Opening count", "Stok awal"),
+        DocumentKind.Receipt => L("Delivery", "Penerimaan"),
+        DocumentKind.Issue => L("Goods out", "Barang keluar"),
+        DocumentKind.Adjustment => L("Correction", "Koreksi"),
+        _ => L("Cancellation", "Pembatalan"),
+    };
 
     public static string Axis(string key) => key switch
     {
@@ -192,6 +204,7 @@ public static class Lang
         "import.row_exclude" => L("Left out import rows", "Mengeluarkan baris impor"),
         "import.row_undo" => L("Undid a decision on an import row", "Membatalkan keputusan baris impor"),
         "import.row_confirm" => L("Kept an equal import row", "Mempertahankan baris impor yang sama"),
+        "stock.opening" => L("Added an opening count to stock", "Memasukkan stok awal ke stok"),
         "import.saved" => L("Saved an opening count", "Menyimpan stok awal"),
         "import.reopened" => L("Reopened an opening count", "Membuka lagi stok awal"),
         "import.discarded" => L("Discarded an import", "Membuang impor"),
@@ -235,6 +248,7 @@ public static class Lang
         "reviewers_needed" => L("Approval by a second person needs two active people who can approve corrections. Invite or keep a second one first.", "Persetujuan orang kedua memerlukan dua orang aktif yang bisa menyetujui koreksi. Undang atau pertahankan orang kedua dulu."),
         "incompatible_duties" => L($"One person cannot both count stock and approve the correction: {Names(error)}. Remove one of the two roles.", $"Satu orang tidak boleh menghitung stok sekaligus menyetujui koreksinya: {Names(error)}. Cabut salah satu perannya."),
         "last_site" => L("This is the only open site. Add or reopen another one before you close it.", "Ini satu-satunya lokasi yang buka. Tambah atau buka lokasi lain sebelum menutupnya."),
+        "site_has_stock" => L("This site still has stock. Bring it to zero with a count or move it before you close the site.", "Lokasi ini masih punya stok. Nolkan lewat hitungan atau pindahkan dulu sebelum menutupnya."),
         "site_code_taken" => L("Another site already uses this code. Choose a different one.", "Kode ini sudah dipakai lokasi lain. Pilih kode yang berbeda."),
         "site_code_format" => L("Use 1 to 12 letters, digits or hyphens, for example JKT or GUDANG-2.", "Gunakan 1 sampai 12 huruf, angka, atau tanda hubung, misalnya JKT atau GUDANG-2."),
         "name_required" => L("Enter a name of up to 100 characters.", "Isi nama, paling banyak 100 karakter."),
@@ -292,6 +306,9 @@ public static class Lang
         "fix_empty" => L("Choose or enter the corrected value.", "Pilih atau isi nilai yang benar."),
         "quantity_range" => L("Enter a quantity of zero or more.", "Isi jumlah nol atau lebih."),
         "unit_unknown" => L("Choose a pack of this item.", "Pilih kemasan dari barang ini."),
+        "opening_too_late" => L($"These items already moved at this site: {Names(error)}. Reopen this count, leave them out, and count them as a normal stock count instead.", $"Barang ini sudah bergerak di lokasi ini: {Names(error)}. Buka lagi hitungan ini, keluarkan barangnya, lalu hitung lewat hitungan stok biasa."),
+        "not_enough" => L($"There is not enough stock of: {Names(error)}. Nothing was changed.", $"Stok tidak cukup untuk: {Names(error)}. Tidak ada yang berubah."),
+        "command_reused" => L("This form was already used for something else. Open the page again.", "Formulir ini sudah dipakai untuk hal lain. Buka lagi halamannya."),
         "import_unresolved" => L("Some rows still need a decision. Nothing was saved.", "Masih ada baris yang perlu diputuskan. Tidak ada yang tersimpan."),
         "import_changed" => L("This import changed after you opened the page. Check the totals again.", "Impor ini berubah setelah Anda membuka halaman. Periksa totalnya lagi."),
         "import_closed" => L("This import is already saved or discarded, so it was not changed.", "Impor ini sudah tersimpan atau dibuang, jadi tidak diubah."),

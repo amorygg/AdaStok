@@ -1,0 +1,21 @@
+<Frame Shell="Shell" Title="@L("Stock against its history", "Stok dan riwayatnya")">
+    <p>@L("This adds up every change since the first count and compares the result with the stock on screen.", "Halaman ini menjumlahkan semua perubahan sejak hitungan pertama dan membandingkannya dengan stok di layar.")</p>
+    @if (View.Differences.Count == 0)
+    {
+        <p class="done" role="status">@L($"All {View.Positions} item positions agree.", $"Semua {View.Positions} posisi barang cocok.")</p>
+    }
+    else
+    {
+        <div class="problem" role="alert">
+            <strong>@L("These items do not agree with their history", "Barang ini tidak cocok dengan riwayatnya")</strong>
+            <p>@string.Join(", ", View.Differences)</p>
+            <p>@L("Stop issuing them and tell the person who runs the AdaStok server. Do not correct the number by hand.", "Berhenti mengeluarkan barang ini dan beri tahu pengelola server AdaStok. Jangan memperbaiki angkanya secara manual.")</p>
+        </div>
+    }
+    <p><a href="/b/@Shell.TenantId/stock">@L("Back to stock", "Kembali ke stok")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public LedgerCheck View { get; set; } = null!;
+}

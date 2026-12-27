@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Settings;
+using AdaStok.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 
 namespace AdaStok.Infrastructure.Tenancy;
@@ -45,7 +46,9 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
                 await db.SaveChangesAsync(cancel);
 
                 db.Memberships.Add(member);
-                db.Sites.Add(new Site { TenantId = tenantId, Id = Guid.CreateVersion7(), Code = Sites.CleanCode(form.SiteCode), Name = form.SiteName.Trim() });
+                var site = new Site { TenantId = tenantId, Id = Guid.CreateVersion7(), Code = Sites.CleanCode(form.SiteCode), Name = form.SiteName.Trim() };
+                db.Sites.Add(site);
+                db.Locations.Add(Ledger.NewSellable(tenantId, site.Id));
                 foreach (var definition in Roles.Defaults)
                 {
                     var role = new Role { TenantId = tenantId, Id = Guid.CreateVersion7(), Key = definition.Key };
@@ -87,7 +90,7 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
                 if (scope.Settings.Modules.Contains(Modules.Catalog))
                 {
                     setup.Add(new("add_items", await scope.Db.Skus.AnyAsync(cancel)));
-                    setup.Add(new("opening_count", await scope.Db.OpeningPositions.AnyAsync(p => p.ReleasedAt == null, cancel)));
+                    setup.Add(new("opening_count", await scope.Db.Movements.AnyAsync(cancel)));
                 }
                 var needsReviewer = BusinessTemplate.Find(scope.Settings.Template) is { SuggestSeparateReviewer: true };
                 setup.Add(new("invite_staff", everyone.Select(g => g.MemberId).Distinct().Count() > 1, Optional: !needsReviewer));
@@ -126,6 +129,7 @@ public sealed partial class Sites(TenantGate gate)
             if (await scope.Db.Sites.AnyAsync(s => s.Code == clean, cancel)) return Error.Conflict("site_code_taken", "Code");
             var site = new Site { TenantId = tenantId, Id = Guid.CreateVersion7(), Code = clean, Name = name.Trim() };
             scope.Db.Sites.Add(site);
+            scope.Db.Locations.Add(Ledger.NewSellable(tenantId, site.Id));
             scope.Audit("site.added", clean, ("name", site.Name));
             return site.Id;
         }, cancel);
@@ -136,6 +140,7 @@ public sealed partial class Sites(TenantGate gate)
             var site = await scope.Db.Sites.SingleOrDefaultAsync(s => s.Id == siteId, cancel);
             if (site is null) return Error.NotFound;
             if (site.Active == active) return true;
+            if (!active && await scope.Db.Balances.AnyAsync(b => b.Location.SiteId == siteId && b.OnHand > 0, cancel)) return Error.Conflict("site_has_stock");
             if (!active && !await scope.Db.Sites.AnyAsync(s => s.Active && s.Id != siteId, cancel)) return Error.Conflict("last_site");
             site.Active = active;
             scope.Audit(active ? "site.reopened" : "site.closed", site.Code);

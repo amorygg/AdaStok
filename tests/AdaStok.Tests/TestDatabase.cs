@@ -6,6 +6,7 @@ using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Imports;
+using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using AdaStok.Tests;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +38,7 @@ public sealed class TestDatabase : IAsyncLifetime
     public History History => _services.GetRequiredService<History>();
     public Items Items => _services.GetRequiredService<Items>();
     public OpeningImports Imports => _services.GetRequiredService<OpeningImports>();
+    public StockViews Stock => _services.GetRequiredService<StockViews>();
     public TenantGate Gate => _services.GetRequiredService<TenantGate>();
 
     public async ValueTask InitializeAsync()

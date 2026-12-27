@@ -47,7 +47,8 @@
 
     private string Url(string path) => $"/b/{Shell.TenantId}/{path}";
     // Opening counts are reached from Items, so that tab stays marked.
-    private bool IsHere(string path) => Http.Request.Path.StartsWithSegments(Url(path)) || path == "catalog" && Http.Request.Path.StartsWithSegments(Url("imports"));
+    private bool IsHere(string path) => Http.Request.Path.StartsWithSegments(Url(path)) || path == "catalog" && Http.Request.Path.StartsWithSegments(Url("imports"))
+        || path == "stock" && Http.Request.Path.StartsWithSegments(Url("documents"));
 
     private string SitesInReach() => Shell.Sites switch
     {
@@ -59,11 +60,12 @@
     private IEnumerable<(string Path, string Label)> Daily()
     {
         yield return ("today", L("Today", "Hari ini"));
-        if (Shell.Permissions.Contains(Permissions.ReadStock) && Shell.Modules.Contains(Modules.Catalog)) yield return ("catalog", L("Items", "Barang"));
+        if (Shell.Permissions.Contains(Permissions.ReadStock)) yield return ("stock", L("Stock", "Stok"));
     }
 
     internal static IEnumerable<(string Path, string Label)> Management(Shell shell)
     {
+        if (shell.Permissions.Contains(Permissions.ReadStock) && shell.Modules.Contains(Modules.Catalog)) yield return ("catalog", L("Items", "Barang"));
         if (shell.Permissions.Contains(Permissions.ManageMembers)) yield return ("people", L("People", "Orang"));
         if (shell.Permissions.Contains(Permissions.ManageSites)) yield return ("sites", L("Sites", "Lokasi"));
         if (shell.Permissions.Contains(Permissions.PublishSettings)) yield return ("settings", L("Settings", "Aturan"));

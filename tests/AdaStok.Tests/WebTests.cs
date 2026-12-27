@@ -171,7 +171,7 @@ public sealed class WorkspaceTests(TestDatabase db)
 
         await ani.GoAsync("/businesses");
         Assert.Equal(["Gudang Kenanga", "Toko Melati"], ani.Page.QuerySelectorAll(".shelf strong").Select(e => e.TextContent));
-        foreach (var page in new[] { "/today", "/catalog", "/catalog/new", "/more", "/people", "/sites", "/settings", "/history" })
+        foreach (var page in new[] { "/today", "/stock", "/stock/check", "/catalog", "/catalog/new", "/more", "/people", "/sites", "/settings", "/history" })
         {
             await ani.GoAsync(first + page);
             Assert.Equal(HttpStatusCode.OK, ani.Status);
@@ -201,8 +201,8 @@ public sealed class WorkspaceTests(TestDatabase db)
         await citra.GoAsync(link);
         await citra.SubmitAsync(link);
         Assert.Equal(business + "/today", citra.Path);
-        Assert.Equal(["Today", "Items", "More"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
-        Assert.Contains("Items are ready to look up", citra.Text);
+        Assert.Equal(["Today", "Stock", "Items", "More"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
+        Assert.Contains("You can look up stock now", citra.Text);
 
         await citra.GoAsync(business + "/people");
         Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
@@ -372,7 +372,7 @@ public sealed class SurfaceTests(TestDatabase db)
     {
         var stranger = app.Open();
         var tenant = Guid.NewGuid();
-        foreach (var path in new[] { "/businesses", "/businesses/new", "/account", "/account/two-step", $"/b/{tenant}", $"/b/{tenant}/today", $"/b/{tenant}/people", $"/b/{tenant}/sites", $"/b/{tenant}/settings", $"/b/{tenant}/settings/restore/1", $"/b/{tenant}/history", $"/b/{tenant}/catalog", $"/b/{tenant}/imports", $"/b/{tenant}/imports/{tenant}/problems.csv" })
+        foreach (var path in new[] { "/businesses", "/businesses/new", "/account", "/account/two-step", $"/b/{tenant}", $"/b/{tenant}/today", $"/b/{tenant}/people", $"/b/{tenant}/sites", $"/b/{tenant}/settings", $"/b/{tenant}/settings/restore/1", $"/b/{tenant}/history", $"/b/{tenant}/catalog", $"/b/{tenant}/imports", $"/b/{tenant}/stock", $"/b/{tenant}/stock/{tenant}", $"/b/{tenant}/documents/{tenant}", $"/b/{tenant}/imports/{tenant}/problems.csv" })
         {
             await stranger.GoAsync(path);
             Assert.Equal("Sign in", stranger.Heading);
@@ -542,7 +542,7 @@ public sealed class CatalogPageTests(TestDatabase db)
         await citra.GoAsync(business + "/catalog/new");
         Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
         await citra.GoAsync(business + "/more");
-        Assert.Equal(["Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
+        Assert.Equal(["Items", "Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
     }
 }
 
@@ -600,6 +600,33 @@ public sealed class ImportPageTests(TestDatabase db)
         Assert.Contains("2 to fix", ani.Text);
         await ani.SubmitAsync(job + "/discard");
         Assert.Contains("Discarded", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_saved_count_goes_into_stock_and_every_number_leads_back_to_it()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Stok");
+        await ani.GoAsync(business + "/imports/new");
+        await ani.UploadAsync(business + "/imports/new", "stok.csv", "Kode,Nama,Qty,Satuan\nAA-01,Baterai AA,1.250,pcs", ("CountedOn", ani.Page.QuerySelector("#CountedOn")!.GetAttribute("value")!));
+        var job = ani.Path;
+        await ani.SubmitAsync(job + "/columns");
+        await ani.SubmitAsync(job + "/items");
+        await ani.SubmitAsync(job + "/save");
+        await ani.SubmitAsync(job + "/post");
+        Assert.Contains("Opening count added to stock.", ani.Text);
+        await ani.ClickAsync("Opening count OPN-0001");
+        Assert.Contains("+1.250 pieces", ani.Text);
+        await ani.GoAsync(business + "/stock?find=aa-01");
+        Assert.Equal("1.250 pieces available", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        await ani.ClickAsync("Opening count OPN-0001");
+        await ani.GoAsync(business + "/stock?find=opn-0001");
+        Assert.Equal("Opening count OPN-0001", ani.Heading);
+        await ani.GoAsync(business + "/stock?find=baterai");
+        Assert.Equal(["1.250 pieces"], ani.Page.QuerySelectorAll(".stock strong").Select(t => t.TextContent));
+        await ani.GoAsync(business + "/stock?day=2026-01-01");
+        Assert.Equal(["0 pieces"], ani.Page.QuerySelectorAll(".stock strong").Select(t => t.TextContent));
+        await ani.GoAsync(business + "/stock/check");
+        Assert.Contains("All 1 item positions agree.", ani.Text);
     }
 
     [Fact]

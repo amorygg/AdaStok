@@ -34,7 +34,8 @@
     {
         ImportState.Mapping => L("Choose columns", "Pilih kolom"),
         ImportState.Review => L("Being checked", "Sedang diperiksa"),
-        ImportState.Saved => L("Saved", "Tersimpan"),
+        ImportState.Saved => L("Saved, not in stock yet", "Tersimpan, belum masuk stok"),
+        ImportState.Posted => L("In stock", "Sudah masuk stok"),
         _ => L("Discarded", "Dibuang"),
     };
 }

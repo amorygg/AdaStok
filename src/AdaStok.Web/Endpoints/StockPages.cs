@@ -1,0 +1,41 @@
+using AdaStok.Infrastructure.Stock;
+using AdaStok.Infrastructure.Tenancy;
+using AdaStok.Web.Pages;
+
+namespace AdaStok.Web.Endpoints;
+
+/// <summary>Looking stock up and following a number back to the documents behind it.</summary>
+internal static class StockPages
+{
+    public static void MapStock(this WebApplication app)
+    {
+        var pages = app.MapGroup("/b/{tenant:guid}").RequireAuthorization();
+
+        pages.MapGet("/stock", async (Guid tenant, Guid? site, string? find, string? after, string? day, HttpContext http, StockViews stock, CancellationToken cancel) =>
+        {
+            DateOnly? asOf = DateOnly.TryParseExact(day, "yyyy-MM-dd", out var typed) ? typed : null;
+            var visit = await stock.ListAsync(http.User.Caller(), tenant, site, find, after, asOf, cancel);
+            return Reply.Show(http, visit, view => view switch
+            {
+                { Document: { } document } => Results.LocalRedirect($"/b/{tenant}/documents/{document}"),
+                { Exact: [var only] } => Results.LocalRedirect($"/b/{tenant}/stock/{only.Item.Id}?site={view.Site.Id}&pack={only.Pack.Id}"),
+                _ => Reply.Page<StockPage>(new { visit.Shell, View = view }),
+            });
+        });
+        pages.MapGet("/stock/check", async (Guid tenant, HttpContext http, StockViews stock, CancellationToken cancel) =>
+        {
+            var visit = await stock.CheckAsync(http.User.Caller(), tenant, cancel);
+            return Reply.Show(http, visit, view => Reply.Page<LedgerCheckPage>(new { visit.Shell, View = view }));
+        });
+        pages.MapGet("/stock/{item:guid}", async (Guid tenant, Guid item, Guid? site, long? before, Guid? pack, HttpContext http, StockViews stock, CancellationToken cancel) =>
+        {
+            var visit = await stock.ItemAsync(http.User.Caller(), tenant, item, site, before, cancel);
+            return Reply.Show(http, visit, view => Reply.Page<StockItemPage>(new { visit.Shell, View = view, Older = before is not null, Pack = pack }));
+        });
+        pages.MapGet("/documents/{document:guid}", async (Guid tenant, Guid document, string? done, HttpContext http, StockViews stock, CancellationToken cancel) =>
+        {
+            var visit = await stock.DocumentAsync(http.User.Caller(), tenant, document, cancel);
+            return Reply.Show(http, visit, view => Reply.Page<DocumentPage>(new { visit.Shell, View = view, Done = done }));
+        });
+    }
+}

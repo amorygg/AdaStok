@@ -2,6 +2,7 @@ using System.Text.Json;
 using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Imports;
+using AdaStok.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -30,6 +31,14 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ImportRow> ImportRows => Set<ImportRow>();
     public DbSet<OpeningPosition> OpeningPositions => Set<OpeningPosition>();
+    public DbSet<Location> Locations => Set<Location>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentLine> DocumentLines => Set<DocumentLine>();
+    public DbSet<Posting> Postings => Set<Posting>();
+    public DbSet<Movement> Movements => Set<Movement>();
+    public DbSet<Balance> Balances => Set<Balance>();
+    public DbSet<CommandReceipt> CommandReceipts => Set<CommandReceipt>();
+    public DbSet<LedgerMismatch> LedgerMismatches => Set<LedgerMismatch>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -114,6 +123,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
         });
         ConfigureCatalog(model);
         ConfigureImports(model);
+        ConfigureStock(model);
         SnakeCase.NameColumns(model);
     }
 
@@ -185,7 +195,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
         model.Entity<ImportJob>(b =>
         {
             Owned(b, "import_jobs");
-            b.ToTable(t => t.HasCheckConstraint("state_known", "state IN ('mapping','review','saved','discarded')"));
+            b.ToTable(t => t.HasCheckConstraint("state_known", "state IN ('mapping','review','saved','posted','discarded')"));
             b.Property(x => x.FileName).HasMaxLength(200);
             b.Property(x => x.SheetName).HasMaxLength(100);
             b.Property(x => x.Fingerprint).HasMaxLength(64);
@@ -222,6 +232,88 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasIndex(x => new { x.TenantId, x.SkuId, x.SiteId }).IsUnique().HasFilter("released_at IS NULL").HasDatabaseName("one_opening_per_position");
         });
     }
+
+    private static void ConfigureStock(ModelBuilder model)
+    {
+        model.Entity<Location>(b =>
+        {
+            Owned(b, "locations");
+            Named(b.Property(x => x.Kind));
+            b.Property(x => x.Code).HasMaxLength(12);
+            b.HasOne<Site>().WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.SiteId, x.Code }).IsUnique();
+        });
+        model.Entity<Document>(b =>
+        {
+            Owned(b, "documents");
+            Named(b.Property(x => x.Kind));
+            Named(b.Property(x => x.State));
+            b.Property(x => x.Number).HasMaxLength(20);
+            b.Property(x => x.Reason).HasMaxLength(300);
+            b.HasOne(x => x.Site).WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CreatedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ImportJob>().WithMany().HasForeignKey(x => new { x.TenantId, x.ImportJobId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.Kind, x.State, x.CreatedAt });
+            b.HasIndex(x => new { x.TenantId, x.ImportJobId, x.SiteId }).IsUnique().HasFilter("import_job_id IS NOT NULL").HasDatabaseName("one_opening_document");
+        });
+        model.Entity<DocumentLine>(b =>
+        {
+            Owned(b, "document_lines");
+            b.ToTable(t => t.HasCheckConstraint("quantity_exact", "(entered IS NULL) = (quantity IS NULL) AND (entered IS NULL OR entered >= 0 AND quantity = entered * factor)"));
+            b.Property(x => x.Entered).HasPrecision(20, 6);
+            b.Property(x => x.Factor).HasPrecision(20, 6);
+            b.Property(x => x.Quantity).HasPrecision(20, 6);
+            b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Pack).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.DocumentId, x.LineNo }).IsUnique();
+        });
+        model.Entity<Posting>(b =>
+        {
+            Owned(b, "postings");
+            // Taken by the database after the positions are locked, so it follows the order of balance versions.
+            b.Property(x => x.PostedAt).HasDefaultValueSql("clock_timestamp()");
+            b.HasOne(x => x.Document).WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Actor).WithMany().HasForeignKey(x => new { x.TenantId, x.ActorId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Posting>().WithMany().HasForeignKey(x => new { x.TenantId, x.ReversesId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.ReversesId }).IsUnique().HasFilter("reverses_id IS NOT NULL").HasDatabaseName("one_reversal");
+        });
+        model.Entity<Movement>(b =>
+        {
+            b.ToTable("movements", t => t.HasCheckConstraint("moves_something", "delta <> 0"));
+            b.HasKey(x => new { x.TenantId, x.Id });
+            b.Property(x => x.Id).UseIdentityAlwaysColumn();
+            b.Property(x => x.Delta).HasPrecision(20, 6);
+            b.Property(x => x.BalanceAfter).HasPrecision(20, 6).ValueGeneratedOnAdd();
+            b.Property(x => x.BalanceVersion).ValueGeneratedOnAdd();
+            b.HasOne(x => x.Posting).WithMany().HasForeignKey(x => new { x.TenantId, x.PostingId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<DocumentLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.LineId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Sku>().WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Location).WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.SkuId, x.LocationId, x.BalanceVersion }).IsUnique();
+        });
+        model.Entity<Balance>(b =>
+        {
+            b.ToTable("balances", t => t.HasCheckConstraint("never_negative", "on_hand >= 0 AND on_hand < 100000000000000"));
+            b.HasKey(x => new { x.TenantId, x.SkuId, x.LocationId });
+            b.Property(x => x.OnHand).HasPrecision(20, 6);
+            b.HasOne<Sku>().WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Location).WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<CommandReceipt>(b =>
+        {
+            b.ToTable("command_receipts");
+            b.HasKey(x => new { x.TenantId, x.Key });
+            b.Property(x => x.Fingerprint).HasMaxLength(64);
+            b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ActorId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<LedgerMismatch>(b => { b.ToView("ledger_mismatches"); b.HasNoKey(); });
+    }
+
+    private static void Named<TEnum>(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<TEnum> property) where TEnum : struct, Enum =>
+        property.HasConversion(v => SnakeCase.Of(v.ToString()), v => Enum.Parse<TEnum>(v.Replace("_", ""), true)).HasMaxLength(20);
 
     private static void Json(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<Dictionary<string, string>> property) =>
         property.HasColumnType("jsonb").HasConversion(

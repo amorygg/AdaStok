@@ -1,0 +1,109 @@
+using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Tenancy;
+
+namespace AdaStok.Infrastructure.Stock;
+
+public enum LocationKind { Sellable, Quarantine, Transit }
+
+/// <summary>A stock position inside a site. A site starts with one sellable location, which stays out of sight while it is the only one.</summary>
+public sealed class Location : TenantRow
+{
+    public Guid Id { get; set; }
+    public Guid SiteId { get; set; }
+    public required string Code { get; set; }
+    public LocationKind Kind { get; set; }
+}
+
+public enum DocumentKind { Opening, Receipt, Issue, Adjustment, Reversal }
+public enum DocumentState { Draft, Posted, Void }
+
+public sealed class Document : TenantRow
+{
+    public Guid Id { get; set; }
+    public DocumentKind Kind { get; set; }
+    public required string Number { get; set; }
+    public DocumentState State { get; set; }
+    public Guid SiteId { get; set; }
+    public Guid CreatedById { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>The day it happened. Reports follow the order of posting, so a late slip never changes a finished period.</summary>
+    public DateOnly OccurredOn { get; set; }
+    public string? Reason { get; set; }
+    public Guid? ImportJobId { get; set; }
+    public int Version { get; set; } = 1;
+    public Membership CreatedBy { get; set; } = null!;
+    public Site Site { get; set; } = null!;
+}
+
+/// <summary>The factor is copied from the pack, so the line keeps its meaning after the pack is retired.</summary>
+public sealed class DocumentLine : TenantRow
+{
+    public Guid Id { get; set; }
+    public Guid DocumentId { get; set; }
+    public int LineNo { get; set; }
+    public Guid SkuId { get; set; }
+    public Guid PackId { get; set; }
+    public Guid LocationId { get; set; }
+    public decimal? Entered { get; set; }
+    public decimal Factor { get; set; }
+    public decimal? Quantity { get; set; }
+    public Pack Pack { get; set; } = null!;
+    public Sku Sku { get; set; } = null!;
+}
+
+/// <summary>One atomic change to stock.</summary>
+public sealed class Posting : TenantRow
+{
+    public Guid Id { get; set; }
+    public Guid DocumentId { get; set; }
+    public Guid CommandKey { get; set; }
+    public Guid ActorId { get; set; }
+    public DateTimeOffset PostedAt { get; set; }
+    /// <summary>The posting this one undoes. A posting can be undone once.</summary>
+    public Guid? ReversesId { get; set; }
+    public Document Document { get; set; } = null!;
+    public Membership Actor { get; set; } = null!;
+}
+
+/// <summary>Inserting a movement is the only way stock changes. A trigger fills in the balance it leaves behind.</summary>
+public sealed class Movement : TenantRow
+{
+    public long Id { get; set; }
+    public Guid PostingId { get; set; }
+    public Guid LineId { get; set; }
+    public Guid SkuId { get; set; }
+    public Guid LocationId { get; set; }
+    public decimal Delta { get; set; }
+    public decimal BalanceAfter { get; set; }
+    public long BalanceVersion { get; set; }
+    public Posting Posting { get; set; } = null!;
+    public Location Location { get; set; } = null!;
+}
+
+public sealed class Balance : TenantRow
+{
+    public Guid SkuId { get; set; }
+    public Guid LocationId { get; set; }
+    public decimal OnHand { get; set; }
+    public long Version { get; set; }
+    public Location Location { get; set; } = null!;
+}
+
+/// <summary>Remembers one confirmed action by the key its form carried, so a repeated submit returns the first result.</summary>
+public sealed class CommandReceipt : TenantRow
+{
+    public Guid Key { get; set; }
+    public Guid ActorId { get; set; }
+    public required string Fingerprint { get; set; }
+    public Guid ResultId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>A position whose balance and history disagree. A healthy ledger has none.</summary>
+public sealed class LedgerMismatch
+{
+    public Guid SkuId { get; set; }
+    public Guid LocationId { get; set; }
+    public decimal? OnHand { get; set; }
+    public decimal? Moved { get; set; }
+}

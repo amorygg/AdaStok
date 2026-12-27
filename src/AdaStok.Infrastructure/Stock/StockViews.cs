@@ -1,0 +1,121 @@
+using AdaStok.Core;
+using AdaStok.Core.Access;
+using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Tenancy;
+using Microsoft.EntityFrameworkCore;
+
+namespace AdaStok.Infrastructure.Stock;
+
+public sealed record StockRow(ItemRow Item, decimal OnHand);
+
+/// <summary>AsOf is set when the quantities are those at the end of an earlier day.</summary>
+public sealed record StockList(SiteView Site, IReadOnlyList<StockRow> Rows, string? Text, string? NextAfter, DateOnly? AsOf, Guid? Document, IReadOnlyList<Match> Exact);
+
+public sealed record MovementRow(long Version, DateTimeOffset At, decimal Change, decimal After, DocumentKind Kind, string Number, Guid DocumentId, string? Reason, string Actor);
+public sealed record SiteStock(SiteView Site, decimal OnHand);
+public sealed record StockItem(ItemRow Item, IReadOnlyList<PackView> Packs, SiteView Site, decimal OnHand, long Version, IReadOnlyList<SiteStock> Sites, IReadOnlyList<MovementRow> Movements, long? NextBefore, bool MayCorrect);
+
+public sealed record DocumentLineView(int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal Factor, decimal? Quantity, decimal? Change, decimal? After);
+public sealed record DocumentView(Guid Id, DocumentKind Kind, string Number, DocumentState State, SiteView Site, string CreatedBy, DateTimeOffset CreatedAt, DateOnly OccurredOn, string? Reason,
+    string? PostedBy, DateTimeOffset? PostedAt, IReadOnlyList<DocumentLineView> Lines);
+
+public sealed record LedgerCheck(int Positions, IReadOnlyList<string> Differences);
+
+/// <summary>Reads stock and explains it. Quantities always come with the site they belong to.</summary>
+public sealed class StockViews(TenantGate gate)
+{
+    public const int PageSize = 50;
+    public const int HistoryPage = 25;
+    private static readonly Needs ToRead = new(Permissions.ReadStock);
+
+    public Task<Visit<StockList>> ListAsync(Caller caller, Guid tenantId, Guid? siteId, string? text, string? after, DateOnly? asOf, CancellationToken cancel = default) =>
+        gate.RunAsync<StockList>(caller, tenantId, ToRead, async scope =>
+        {
+            var db = scope.Db;
+            if (await ChooseSiteAsync(scope, siteId, Permissions.ReadStock, cancel) is not { } site) return Error.NotFound;
+            text = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+            if (text is not null && Ledger.LooksLikeNumber(text))
+            {
+                var number = text.ToUpperInvariant();
+                var found = await db.Documents.AsNoTracking().Where(d => d.Number == number).Select(d => new { d.Id, d.SiteId }).SingleOrDefaultAsync(cancel);
+                if (found is not null && scope.Can(Permissions.ReadStock, found.SiteId)) return new StockList(site, [], text, null, null, found.Id, []);
+            }
+            var exact = text is null ? [] : await Items.ResolveAsync(db, text, cancel);
+            if (exact.Count > 0) return new StockList(site, [], text, null, null, null, exact);
+
+            var query = text is null ? db.Skus.Where(s => s.Active || db.Balances.Any(b => b.SkuId == s.Id && b.OnHand > 0)) : Items.Search(db, text);
+            var items = await Items.RowsAsync(query.Where(s => after == null || string.Compare(s.CodeKey, after) > 0).OrderBy(s => s.CodeKey).Take(PageSize + 1), cancel);
+            var page = items.Take(PageSize).ToList();
+            var today = Ledger.Today(scope);
+            if (asOf >= today) asOf = null;
+            var amounts = await AmountsAsync(scope, [.. page.Select(i => i.Id)], site.Id, asOf, cancel);
+            return new StockList(site, [.. page.Select(i => new StockRow(i, amounts.GetValueOrDefault(i.Id)))], text, items.Count > PageSize ? page[^1].Code.ToUpperInvariant() : null, asOf, null, []);
+        }, cancel);
+
+    public Task<Visit<StockItem>> ItemAsync(Caller caller, Guid tenantId, Guid skuId, Guid? siteId, long? before = null, CancellationToken cancel = default) =>
+        gate.RunAsync<StockItem>(caller, tenantId, ToRead, async scope =>
+        {
+            var db = scope.Db;
+            var item = (await Items.RowsAsync(db.Skus.Where(s => s.Id == skuId), cancel)).SingleOrDefault();
+            if (item is null || await ChooseSiteAsync(scope, siteId, Permissions.ReadStock, cancel) is not { } site) return Error.NotFound;
+            var sites = await SitesAsync(scope, Permissions.ReadStock, cancel);
+            var balances = await db.Balances.AsNoTracking().Where(b => b.SkuId == skuId && b.Location.Kind == LocationKind.Sellable).Select(b => new { b.Location.SiteId, b.OnHand, b.Version }).ToListAsync(cancel);
+            var rows = await db.Movements.AsNoTracking().Where(m => m.SkuId == skuId && m.Location.SiteId == site.Id && m.Location.Kind == LocationKind.Sellable && (before == null || m.BalanceVersion < before))
+                .OrderByDescending(m => m.BalanceVersion).Take(HistoryPage + 1)
+                .Select(m => new MovementRow(m.BalanceVersion, m.Posting.PostedAt, m.Delta, m.BalanceAfter, m.Posting.Document.Kind, m.Posting.Document.Number, m.Posting.DocumentId, m.Posting.Document.Reason, m.Posting.Actor.DisplayName))
+                .ToListAsync(cancel);
+            var here = balances.SingleOrDefault(b => b.SiteId == site.Id);
+            return new StockItem(item, (await Items.PacksAsync(db, [skuId], cancel))[skuId], site, here?.OnHand ?? 0, here?.Version ?? 0,
+                [.. sites.Select(s => new SiteStock(s, balances.SingleOrDefault(b => b.SiteId == s.Id)?.OnHand ?? 0))],
+                [.. rows.Take(HistoryPage)], rows.Count > HistoryPage ? rows[HistoryPage - 1].Version : null, false);
+        }, cancel);
+
+    public Task<Visit<DocumentView>> DocumentAsync(Caller caller, Guid tenantId, Guid documentId, CancellationToken cancel = default) =>
+        gate.RunAsync<DocumentView>(caller, tenantId, ToRead, async scope =>
+        {
+            var db = scope.Db;
+            var document = await db.Documents.AsNoTracking().Include(d => d.Site).Include(d => d.CreatedBy).SingleOrDefaultAsync(d => d.Id == documentId, cancel);
+            if (document is null || !scope.Can(Permissions.ReadStock, document.SiteId)) return Error.NotFound;
+            var posting = await db.Postings.AsNoTracking().Where(p => p.DocumentId == documentId).Select(p => new { p.Id, p.PostedAt, Actor = p.Actor.DisplayName }).SingleOrDefaultAsync(cancel);
+            return new DocumentView(document.Id, document.Kind, document.Number, document.State, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active), document.CreatedBy.DisplayName, document.CreatedAt,
+                document.OccurredOn, document.Reason, posting?.Actor, posting?.PostedAt, await LinesAsync(db, documentId, cancel));
+        }, cancel);
+
+    /// <summary>Rebuilds every balance from its movements and lists the items that do not agree.</summary>
+    public Task<Visit<LedgerCheck>> CheckAsync(Caller caller, Guid tenantId, CancellationToken cancel = default) =>
+        gate.RunAsync<LedgerCheck>(caller, tenantId, Needs.BusinessWide(Permissions.ReadAudit), async scope => new LedgerCheck(
+            await scope.Db.Balances.CountAsync(cancel),
+            await scope.Db.LedgerMismatches.Join(scope.Db.Skus, m => m.SkuId, s => s.Id, (m, s) => s.Code).Distinct().OrderBy(c => c).Take(50).ToListAsync(cancel)), cancel);
+
+    internal static async Task<IReadOnlyList<DocumentLineView>> LinesAsync(TenantDb db, Guid documentId, CancellationToken cancel)
+    {
+        var lines = await db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == documentId).OrderBy(l => l.LineNo).Take(500).ToListAsync(cancel);
+        var ids = lines.Select(l => l.SkuId).Distinct().ToList();
+        var items = (await Items.RowsAsync(db.Skus.Where(s => ids.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
+        var packs = await Items.PacksAsync(db, ids, cancel);
+        var moved = await db.Movements.AsNoTracking().Where(m => m.Posting.DocumentId == documentId).ToDictionaryAsync(m => m.LineId, cancel);
+        return [.. lines.Select(l => new DocumentLineView(l.LineNo, items[l.SkuId], packs[l.SkuId].Single(p => p.Id == l.PackId), l.Entered, l.Factor, l.Quantity, moved.GetValueOrDefault(l.Id)?.Delta, moved.GetValueOrDefault(l.Id)?.BalanceAfter))];
+    }
+
+    internal static async Task<IReadOnlyList<SiteView>> SitesAsync(TenantScope scope, string permission, CancellationToken cancel) =>
+        [.. (await scope.Db.Sites.AsNoTracking().Where(s => s.Active).OrderBy(s => s.Code).Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel)).Where(s => scope.Can(permission, s.Id))];
+
+    /// <summary>The named site if this person may use it, or their first one. Nothing when the named site is out of reach.</summary>
+    internal static async Task<SiteView?> ChooseSiteAsync(TenantScope scope, Guid? siteId, string permission, CancellationToken cancel)
+    {
+        var sites = await SitesAsync(scope, permission, cancel);
+        return siteId is null ? sites.FirstOrDefault() : sites.FirstOrDefault(s => s.Id == siteId);
+    }
+
+    internal static async Task<Dictionary<Guid, decimal>> AmountsAsync(TenantScope scope, IReadOnlyCollection<Guid> skuIds, Guid siteId, DateOnly? asOf, CancellationToken cancel)
+    {
+        var db = scope.Db;
+        if (asOf is null)
+            return await db.Balances.AsNoTracking().Where(b => skuIds.Contains(b.SkuId) && b.Location.SiteId == siteId && b.Location.Kind == LocationKind.Sellable).ToDictionaryAsync(b => b.SkuId, b => b.OnHand, cancel);
+        var midnight = asOf.Value.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var cutoff = new DateTimeOffset(midnight, Ledger.Zone(scope).GetUtcOffset(midnight)).ToUniversalTime();
+        var last = await db.Movements.AsNoTracking().Where(m => skuIds.Contains(m.SkuId) && m.Location.SiteId == siteId && m.Location.Kind == LocationKind.Sellable && m.Posting.PostedAt < cutoff)
+            .GroupBy(m => m.SkuId).Select(g => g.OrderByDescending(m => m.BalanceVersion).Select(m => new { m.SkuId, m.BalanceAfter }).First()).ToListAsync(cancel);
+        return last.ToDictionary(m => m.SkuId, m => m.BalanceAfter);
+    }
+}

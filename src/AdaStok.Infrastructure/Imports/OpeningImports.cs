@@ -5,6 +5,7 @@ using AdaStok.Core.Catalog;
 using AdaStok.Core.Imports;
 using AdaStok.Core.Settings;
 using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +15,9 @@ public sealed record JobRow(Guid Id, int Number, string FileName, ImportState St
 public sealed record JobList(IReadOnlyList<JobRow> Jobs);
 public sealed record Uploaded(Guid JobId, bool SeenBefore);
 public sealed record JobView(JobRow Job, string? SheetName, IReadOnlyList<string> IgnoredSheets, IReadOnlyList<string> Headers, int Version, ImportMapping? Mapping,
-    ImportMapping Suggested, IReadOnlyList<StagedRow> Sample, IReadOnlyList<SiteRef> Sites, Review? Review, int MissingItems);
+    ImportMapping Suggested, IReadOnlyList<StagedRow> Sample, IReadOnlyList<SiteRef> Sites, Review? Review, int MissingItems, IReadOnlyList<OpeningDocument> Documents);
+
+public sealed record OpeningDocument(Guid Id, string Number, string SiteName);
 
 /// <summary>Undo returns a row to what the file says.</summary>
 public enum RowDecision { Fix, Exclude, Undo, Confirm }
@@ -42,7 +45,7 @@ public sealed class OpeningImports(TenantGate gate)
         {
             if (await scope.Db.ImportJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Fingerprint == fingerprint && j.State != ImportState.Discarded, cancel) is { } before)
                 return new Uploaded(before.Id, true);
-            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(scope.Now, TimeZoneInfo.FindSystemTimeZoneById(scope.Settings.TimeZone)).DateTime);
+            var today = Ledger.Today(scope);
             if (countedOn is null || countedOn > today || countedOn < today.AddYears(-1)) return Error.Invalid("counted_on", "CountedOn");
             // Read only after the membership check, so a stranger cannot make the server unpack files.
             read ??= SheetReader.Read(file, fileName);
@@ -71,7 +74,8 @@ public sealed class OpeningImports(TenantGate gate)
             var suggested = job.Mapping ?? await SuggestAsync(scope, job, sites, cancel);
             var sample = await StagedAsync(scope.Db.ImportRows.Where(r => r.JobId == jobId).OrderBy(r => r.RowNo).Take(SampleRows), cancel);
             var review = job.Mapping is null ? null : await ReviewAsync(scope.Db, job, sites, cancel);
-            return new JobView(ToRow(job, scope), job.SheetName, job.IgnoredSheets, job.Headers, job.Version, job.Mapping, suggested, sample, sites, review, review is null ? 0 : Missing(review).Count);
+            return new JobView(ToRow(job, scope), job.SheetName, job.IgnoredSheets, job.Headers, job.Version, job.Mapping, suggested, sample, sites, review, review is null ? 0 : Missing(review).Count,
+                job.State != ImportState.Posted ? [] : await scope.Db.Documents.Where(d => d.ImportJobId == jobId).OrderBy(d => d.Number).Select(d => new OpeningDocument(d.Id, d.Number, d.Site.Name)).ToListAsync(cancel));
         }, cancel);
 
     public Task<Visit<bool>> MapAsync(Caller caller, Guid tenantId, Guid jobId, ImportMapping mapping, CancellationToken cancel = default) =>
@@ -188,6 +192,47 @@ public sealed class OpeningImports(TenantGate gate)
             return review.Positions.Count;
         }, cancel);
 
+    /// <summary>
+    /// Turns a saved count into stock, once. An item that already moved at a site keeps its own history,
+    /// so it is refused here and belongs in a stock count instead.
+    /// </summary>
+    public Task<Visit<Guid>> PostAsync(Caller caller, Guid tenantId, Guid jobId, Guid commandKey, CancellationToken cancel = default) =>
+        gate.RunAsync<Guid>(caller, tenantId, ToImport, async scope =>
+        {
+            var db = scope.Db;
+            var job = await db.ImportJobs.FromSql($"SELECT * FROM adastok.import_jobs WHERE tenant_id = {tenantId} AND id = {jobId} FOR UPDATE").Include(j => j.AssignedTo).SingleOrDefaultAsync(cancel);
+            if (job is null) return Error.NotFound;
+            var fingerprint = Ledger.Fingerprint("opening", jobId);
+            var before = await Ledger.ReplayAsync(scope, commandKey, fingerprint, cancel);
+            if (!before.Ok) return before.Error!;
+            if (before.Value is not null) return jobId;
+            if (job.State != ImportState.Saved) return Error.Conflict("import_closed");
+            if (job.AssignedToId != scope.Member.Id) return Error.Conflict("import_held", names: [job.AssignedTo.DisplayName]);
+
+            var positions = await db.OpeningPositions.Where(p => p.JobId == jobId && p.ReleasedAt == null).ToListAsync(cancel);
+            var siteIds = positions.Select(p => p.SiteId).Distinct().ToList();
+            var locations = await db.Locations.Where(l => siteIds.Contains(l.SiteId) && l.Kind == LocationKind.Sellable).ToDictionaryAsync(l => l.SiteId, l => l.Id, cancel);
+            var states = await Ledger.LockAsync(scope, positions.Select(p => (p.SkuId, locations[p.SiteId])), cancel);
+            var moved = states.Where(s => s.Version > 0).Select(s => s.SkuId).Distinct().ToList();
+            if (moved.Count > 0) return Error.Conflict("opening_too_late", names: await db.Skus.Where(s => moved.Contains(s.Id)).OrderBy(s => s.CodeKey).Select(s => s.Code).Take(10).ToListAsync(cancel));
+
+            var skuIds = positions.Select(p => p.SkuId).Distinct().ToList();
+            var packs = await db.Packs.AsNoTracking().Where(p => p.IsBase && skuIds.Contains(p.SkuId)).ToDictionaryAsync(p => p.SkuId, p => p.Id, cancel);
+            foreach (var site in positions.GroupBy(p => p.SiteId))
+            {
+                var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Opening, site.Key, job.CountedOn, cancel);
+                (document.ImportJobId, document.Reason) = (jobId, job.FileName);
+                var lines = site.Select((p, i) => Ledger.NewLine(scope, document, i + 1, p.SkuId, packs[p.SkuId], 1, locations[site.Key], p.Quantity)).ToList();
+                db.DocumentLines.AddRange(lines);
+                var posting = await Ledger.PostAsync(scope, document, commandKey, [.. lines.Select(l => new StockChange(l, l.Quantity!.Value))], null, cancel);
+                if (!posting.Ok) return posting.Error!;
+                scope.Audit("stock.opening", document.Number, ("rows", $"{lines.Count}"));
+            }
+            (job.State, job.Version) = (ImportState.Posted, job.Version + 1);
+            Ledger.Remember(scope, commandKey, fingerprint, jobId);
+            return jobId;
+        }, cancel);
+
     /// <summary>Possible only while nothing has been posted from it.</summary>
     public Task<Visit<bool>> ReopenAsync(Caller caller, Guid tenantId, Guid jobId, string? reason, CancellationToken cancel = default) =>
         ChangeAsync<bool>(caller, tenantId, jobId, async (scope, job) =>
@@ -224,7 +269,7 @@ public sealed class OpeningImports(TenantGate gate)
         {
             var job = await scope.Db.ImportJobs.FromSql($"SELECT * FROM adastok.import_jobs WHERE tenant_id = {tenantId} AND id = {jobId} FOR UPDATE").Include(j => j.AssignedTo).SingleOrDefaultAsync(cancel);
             if (job is null) return Error.NotFound;
-            if (job.State == ImportState.Discarded || job.State == ImportState.Saved && !saved) return Error.Conflict("import_closed");
+            if (job.State is ImportState.Discarded or ImportState.Posted || job.State == ImportState.Saved && !saved) return Error.Conflict("import_closed");
             if (!anyone && job.AssignedToId != scope.Member.Id) return Error.Conflict("import_held", names: [job.AssignedTo.DisplayName]);
             var outcome = await work(scope, job);
             if (outcome.Ok) job.Version++;

@@ -1,0 +1,70 @@
+using Microsoft.EntityFrameworkCore.Migrations;
+
+namespace AdaStok.Infrastructure.Database;
+
+/// <summary>
+/// The part of the ledger that lives in the database. Balances have no update right for the app: only the trigger
+/// on a new movement changes them, so a balance and its history cannot be written apart from each other.
+/// </summary>
+internal static class LedgerSql
+{
+    public static void AddLedgerEngine(this MigrationBuilder migration)
+    {
+        migration.Sql("""
+            CREATE TABLE adastok.document_counters (
+              tenant_id uuid NOT NULL REFERENCES adastok.businesses (tenant_id),
+              prefix text NOT NULL, last bigint NOT NULL CHECK (last > 0),
+              PRIMARY KEY (tenant_id, prefix));
+            """);
+        migration.ProtectTenantTable("document_counters", "last");
+        // Both functions run as the table owner. Row policies are forced on the owner too, so they still see one business only.
+        migration.Sql($"""
+            CREATE FUNCTION adastok.apply_movement() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = adastok, pg_temp AS $body$
+            BEGIN
+              UPDATE adastok.balances SET on_hand = on_hand + NEW.delta, version = version + 1
+              WHERE tenant_id = NEW.tenant_id AND sku_id = NEW.sku_id AND location_id = NEW.location_id
+              RETURNING on_hand, version INTO NEW.balance_after, NEW.balance_version;
+              IF NOT FOUND THEN RAISE EXCEPTION 'Lock the position before moving stock' USING ERRCODE = '55000'; END IF;
+              RETURN NEW;
+            END $body$;
+            CREATE TRIGGER apply_movement BEFORE INSERT ON adastok.movements FOR EACH ROW EXECUTE FUNCTION adastok.apply_movement();
+
+            CREATE FUNCTION adastok.lock_positions(skus uuid[], locations uuid[])
+            RETURNS TABLE (sku_id uuid, location_id uuid, on_hand numeric, version bigint)
+            LANGUAGE plpgsql SECURITY DEFINER SET search_path = adastok, pg_temp AS $body$
+            #variable_conflict use_column
+            BEGIN
+              INSERT INTO adastok.balances (tenant_id, sku_id, location_id, on_hand, version)
+              SELECT nullif(current_setting('adastok.tenant_id', true), '')::uuid, p.s, p.l, 0, 0 FROM unnest(skus, locations) AS p(s, l) ORDER BY p.s, p.l
+              ON CONFLICT DO NOTHING;
+              RETURN QUERY SELECT b.sku_id, b.location_id, b.on_hand, b.version FROM adastok.balances b
+                WHERE (b.sku_id, b.location_id) IN (SELECT * FROM unnest(skus, locations)) ORDER BY b.sku_id, b.location_id FOR UPDATE;
+            END $body$;
+            REVOKE EXECUTE ON FUNCTION adastok.apply_movement(), adastok.lock_positions(uuid[], uuid[]) FROM PUBLIC;
+            GRANT EXECUTE ON FUNCTION adastok.lock_positions(uuid[], uuid[]) TO {DatabaseSetup.RuntimeRole};
+
+            CREATE VIEW adastok.ledger_mismatches WITH (security_invoker = true) AS
+            WITH history AS (
+              SELECT tenant_id, sku_id, location_id, sum(delta) AS moved, max(balance_version) AS last_version, count(*) AS events
+              FROM adastok.movements GROUP BY tenant_id, sku_id, location_id
+            ), steps AS (
+              SELECT tenant_id, sku_id, location_id, bool_or(balance_after <> running) AS broken FROM (
+                SELECT tenant_id, sku_id, location_id, balance_after,
+                       sum(delta) OVER (PARTITION BY tenant_id, sku_id, location_id ORDER BY balance_version) AS running
+                FROM adastok.movements) s GROUP BY tenant_id, sku_id, location_id
+            )
+            SELECT tenant_id, sku_id, location_id, b.on_hand, h.moved
+            FROM adastok.balances b FULL JOIN history h USING (tenant_id, sku_id, location_id) LEFT JOIN steps s USING (tenant_id, sku_id, location_id)
+            WHERE b.version IS NULL OR b.on_hand <> coalesce(h.moved, 0) OR b.version <> coalesce(h.last_version, 0) OR b.version <> coalesce(h.events, 0) OR s.broken;
+            GRANT SELECT ON adastok.ledger_mismatches TO {DatabaseSetup.RuntimeRole};
+            """);
+    }
+
+    /// <summary>Gives sites created before this version their sellable location.</summary>
+    public static void AddMissingLocations(this MigrationBuilder migration) =>
+        migration.Sql("""
+            ALTER TABLE adastok.branches NO FORCE ROW LEVEL SECURITY;
+            INSERT INTO adastok.locations (tenant_id, id, site_id, code, kind) SELECT tenant_id, gen_random_uuid(), id, 'MAIN', 'sellable' FROM adastok.branches;
+            ALTER TABLE adastok.branches FORCE ROW LEVEL SECURITY;
+            """);
+}

@@ -59,6 +59,7 @@ internal static class Imports
         Change("items", "items_created", s => s.Imports.AddMissingItemsAsync(s.Caller, s.Tenant, s.Job, s.Cancel));
         Change("skip-counted", "counted_skipped", s => s.Imports.SkipCountedAsync(s.Caller, s.Tenant, s.Job, Lang.L("Opening already saved from another file", "Stok awal sudah tersimpan dari berkas lain"), s.Cancel));
         Change("save", "count_saved", s => s.Imports.SaveAsync(s.Caller, s.Tenant, s.Job, int.TryParse(s["Version"], out var version) ? version : 0, s.Cancel));
+        Change("post", "count_posted", s => s.Imports.PostAsync(s.Caller, s.Tenant, s.Job, Guid.TryParse(s["CommandKey"], out var key) ? key : Guid.Empty, s.Cancel));
         Change("reopen", "count_reopened", s => s.Imports.ReopenAsync(s.Caller, s.Tenant, s.Job, s["Reason"], s.Cancel));
         Change("take-over", "taken_over", s => s.Imports.TakeOverAsync(s.Caller, s.Tenant, s.Job, s["Reason"], s.Cancel));
         changes.MapPost("/{job:guid}/discard", async (Guid tenant, Guid job, HttpContext http, OpeningImports imports, CancellationToken cancel) =>

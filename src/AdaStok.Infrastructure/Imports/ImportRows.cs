@@ -3,7 +3,7 @@ using AdaStok.Infrastructure.Tenancy;
 
 namespace AdaStok.Infrastructure.Imports;
 
-public enum ImportState { Mapping, Review, Saved, Discarded }
+public enum ImportState { Mapping, Review, Saved, Posted, Discarded }
 
 public sealed class ImportJob : TenantRow
 {

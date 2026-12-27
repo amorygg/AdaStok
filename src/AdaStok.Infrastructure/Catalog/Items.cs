@@ -49,16 +49,7 @@ public sealed partial class Items(TenantGate gate)
             var exact = await ResolveAsync(scope.Db, text, cancel);
             if (exact.Count > 0) return new FindView(text, exact, [], null);
 
-            var matches = scope.Db.Skus.AsQueryable();
-            // Every word must appear somewhere, so "kaos merah m" finds the red M shirt.
-            foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(6))
-            {
-                var like = $"%{word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
-                var option = $"%={like[1..]}";
-                matches = matches.Where(s => EF.Functions.ILike(s.Code, like) || EF.Functions.ILike(s.Product.Name, like) || EF.Functions.ILike(s.OptionKey, option)
-                    || scope.Db.ItemCodes.Any(c => c.SkuId == s.Id && c.EndedAt == null && EF.Functions.ILike(c.Code, like)));
-            }
-            var similar = await RowsAsync(matches.OrderByDescending(s => s.Active).ThenBy(s => s.CodeKey).Take(PageSize), cancel);
+            var similar = await RowsAsync(Search(scope.Db, text).OrderByDescending(s => s.Active).ThenBy(s => s.CodeKey).Take(PageSize), cancel);
             return new FindView(text, [], similar, null);
         }, cancel);
 
@@ -250,6 +241,20 @@ public sealed partial class Items(TenantGate gate)
             return true;
         }, cancel);
 
+    /// <summary>Every word must appear somewhere, so "kaos merah m" finds the red M shirt.</summary>
+    internal static IQueryable<Sku> Search(TenantDb db, string text)
+    {
+        var matches = db.Skus.AsQueryable();
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(6))
+        {
+            var like = $"%{word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            var option = $"%={like[1..]}";
+            matches = matches.Where(s => EF.Functions.ILike(s.Code, like) || EF.Functions.ILike(s.Product.Name, like) || EF.Functions.ILike(s.OptionKey, option)
+                || db.ItemCodes.Any(c => c.SkuId == s.Id && c.EndedAt == null && EF.Functions.ILike(c.Code, like)));
+        }
+        return matches;
+    }
+
     /// <summary>Everything an exact code or SKU can mean. Codes compare as text, so 001200 and 1200 stay different.</summary>
     internal static async Task<IReadOnlyList<Match>> ResolveAsync(TenantDb db, string text, CancellationToken cancel)
     {
@@ -352,6 +357,6 @@ public sealed partial class Items(TenantGate gate)
 
     private static ItemRow ToRow(Sku s) => new(s.Id, s.Code, s.Product.Name, s.Product.Category, s.Options, s.BaseUnit, s.Active);
 
-    private static async Task<List<ItemRow>> RowsAsync(IQueryable<Sku> skus, CancellationToken cancel) =>
+    internal static async Task<List<ItemRow>> RowsAsync(IQueryable<Sku> skus, CancellationToken cancel) =>
         [.. (await skus.AsNoTracking().Include(s => s.Product).ToListAsync(cancel)).Select(ToRow)];
 }

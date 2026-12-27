@@ -1,0 +1,32 @@
+<Frame Shell="Shell" Site="View.Site" Title="@($"{Lang.Kind(View.Kind)} {View.Number}")">
+    <Done Code="@Done" />
+    <dl class="facts">
+        <div><dt>@L("Status", "Status")</dt><dd>@(View.PostedAt is { } at ? $"{L("Saved by", "Disimpan oleh")} {View.PostedBy}, {At(at, Shell.TimeZone)}" : View.State == DocumentState.Void ? L("Discarded. Stock did not change.", "Dibuang. Stok tidak berubah.") : L("Draft. Stock has not changed.", "Draf. Stok belum berubah."))</dd></div>
+        <div><dt>@L("Date", "Tanggal")</dt><dd>@Day(View.OccurredOn)</dd></div>
+        @if (View.Reason is not null) { <div><dt>@L("Reason or source", "Alasan atau sumber")</dt><dd>@View.Reason</dd></div> }
+    </dl>
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered as", "Ditulis sebagai")</th><th scope="col">@L("Change in stock", "Perubahan stok")</th><th scope="col">@L("Left", "Sisa")</th></tr></thead>
+        <tbody>
+            @foreach (var line in View.Lines)
+            {
+                <tr>
+                    <th scope="row"><a href="/b/@Shell.TenantId/stock/@line.Item.Id?site=@View.Site.Id">@ItemLine.Name(line.Item)</a> <span class="hint">@line.Item.Code</span></th>
+                    <td data-label="@L("Entered as", "Ditulis sebagai")">@(line.Entered is { } entered ? Entry(entered, line) : "")</td>
+                    <td data-label="@L("Change in stock", "Perubahan stok")"><strong>@(line.Change is { } change ? $"{Signed(change, Shell.Locale)} {Unit(line.Item.BaseUnit, Math.Abs(change))}" : L("None", "Tidak ada"))</strong></td>
+                    <td data-label="@L("Left", "Sisa")">@(line.After is { } after ? Numbers.Format(after, Shell.Locale) : "")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p><a href="/b/@Shell.TenantId/stock?site=@View.Site.Id">@L("Back to stock", "Kembali ke stok")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public DocumentView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+
+    private string Entry(decimal entered, DocumentLineView line) => line.Pack.IsBase ? Quantity(entered, line.Item.BaseUnit, Shell.Locale)
+        : $"{Numbers.Format(entered, Shell.Locale)} {line.Pack.Label} × {Numbers.Format(line.Factor, Shell.Locale)}";
+}

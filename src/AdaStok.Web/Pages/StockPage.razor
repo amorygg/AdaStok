@@ -1,0 +1,84 @@
+<Frame Shell="Shell" Site="View.Site" Title="@L("Stock", "Stok")">
+    <SitePicker Shell="Shell" Site="View.Site" Action="@Url" />
+    <form class="find" method="get" action="@Url" role="search">
+        <input type="hidden" name="site" value="@View.Site.Id" />
+        <div class="field">
+            <label for="find">@L("Scan or type a code, name or document number", "Pindai atau ketik kode, nama, atau nomor dokumen")</label>
+            <input id="find" name="find" type="text" value="@View.Text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus />
+        </div>
+        <button class="primary">@L("Find", "Cari")</button>
+    </form>
+    @if (View.AsOf is { } past)
+    {
+        <p class="note" role="status">@L($"Quantities at the end of {Day(past)}.", $"Jumlah pada akhir hari {Day(past)}.") <a href="@Url?site=@View.Site.Id">@L("Show stock now", "Tampilkan stok sekarang")</a></p>
+    }
+    @if (View.Exact.Count > 1)
+    {
+        <section class="tray">
+            <h2>@L($"{View.Text} is on more than one item", $"{View.Text} ada di lebih dari satu barang")</h2>
+            <ul class="shelf">
+                @foreach (var match in View.Exact)
+                {
+                    <li><a class="bin" href="@Url/@match.Item.Id?site=@View.Site.Id&pack=@match.Pack.Id"><strong>@match.Item.Code · @ItemLine.Name(match.Item)</strong><span>@ItemLine.Contents(match.Pack, match.Item, Shell.Locale)</span></a></li>
+                }
+            </ul>
+        </section>
+    }
+    else if (View.Rows.Count == 0)
+    {
+        <section class="tray">
+            @if (View.Text is null)
+            {
+                <h2>@L("No items yet", "Belum ada barang")</h2>
+                <p>@L("Stock appears here after items are added and counted.", "Stok muncul di sini setelah barang ditambahkan dan dihitung.")</p>
+            }
+            else
+            {
+                <h2>@L($"Nothing found for {View.Text}", $"Tidak ditemukan: {View.Text}")</h2>
+                <p>@L("Check the code, or type part of the name.", "Periksa kodenya, atau ketik sebagian namanya.") <a href="@Url?site=@View.Site.Id">@L("Show all stock", "Tampilkan semua stok")</a></p>
+            }
+        </section>
+    }
+    else
+    {
+        @if (View.Text is not null)
+        {
+            <p role="status">@L($"No exact match for {View.Text}. These are similar:", $"Tidak ada yang persis {View.Text}. Ini yang mirip:") <a href="@Url?site=@View.Site.Id">@L("Show all stock", "Tampilkan semua stok")</a></p>
+        }
+        <table class="stock">
+            <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@(View.AsOf is null ? L("Available", "Siap jual") : L("Was available", "Dulu siap jual"))</th></tr></thead>
+            <tbody>
+                @foreach (var row in View.Rows)
+                {
+                    <tr>
+                        <th scope="row"><a href="@Url/@row.Item.Id?site=@View.Site.Id">@ItemLine.Name(row.Item)</a> <span class="hint">@row.Item.Code@(row.Item.Active ? "" : $" · {L("archived", "diarsipkan")}")</span></th>
+                        <td data-label="@L("Available", "Siap jual")"><strong>@Quantity(row.OnHand, row.Item.BaseUnit, Shell.Locale)</strong></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (View.NextAfter is not null)
+        {
+            <p><a class="button secondary" href="@Url?site=@View.Site.Id&find=@Uri.EscapeDataString(View.Text ?? "")&after=@Uri.EscapeDataString(View.NextAfter)&day=@View.AsOf?.ToString("yyyy-MM-dd")">@L("More items", "Barang berikutnya")</a></p>
+        }
+    }
+    <details class="more">
+        <summary>@L("Stock on an earlier day", "Stok pada hari sebelumnya")</summary>
+        <form method="get" action="@Url">
+            <input type="hidden" name="site" value="@View.Site.Id" />
+            <Field Name="day" Label="@L("At the end of", "Pada akhir hari")" Type="date" Value="@View.AsOf?.ToString("yyyy-MM-dd")" required />
+            <button class="secondary">@L("Show that day", "Tampilkan hari itu")</button>
+        </form>
+    </details>
+    @if (Shell.Permissions.Contains(Permissions.ReadAudit))
+    {
+        <p><a href="@Url/check">@L("Check stock against its history", "Cocokkan stok dengan riwayatnya")</a></p>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public StockList View { get; set; } = null!;
+
+    private string Url => $"/b/{Shell.TenantId}/stock";
+}

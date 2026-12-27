@@ -11,7 +11,19 @@
     <p><strong>@View.Job.FileName</strong>, @L("counted on", "dihitung pada") @Day(View.Job.CountedOn)</p>
     <p role="status">@L($"{review.Rows.Count} rows: {review.Ready} ready, {review.Excluded} left out, {blocked.Count} to fix.", $"{review.Rows.Count} baris: {review.Ready} siap, {review.Excluded} dikeluarkan, {blocked.Count} perlu diperbaiki.")</p>
 
-    @if (!View.Job.Mine)
+    @if (View.Job.State == ImportState.Posted)
+    {
+        <section class="tray">
+            <h2>@L("This count is in stock", "Hitungan ini sudah masuk stok")</h2>
+            <ul>
+                @foreach (var document in View.Documents)
+                {
+                    <li><a href="/b/@Shell.TenantId/documents/@document.Id">@Lang.Kind(DocumentKind.Opening) @document.Number</a>, @document.SiteName</li>
+                }
+            </ul>
+        </section>
+    }
+    else if (!View.Job.Mine)
     {
         <section class="tray">
             <h2>@L($"{View.Job.AssignedTo} is working on this", $"{View.Job.AssignedTo} sedang mengerjakan ini")</h2>
@@ -27,7 +39,12 @@
     {
         <section class="tray">
             <h2>@L("Opening count saved", "Stok awal tersimpan")</h2>
-            <p>@L("These quantities are fixed as the opening count. They become stock when the stock ledger is added to AdaStok. Until then you can still reopen this count.", "Jumlah ini sudah ditetapkan sebagai stok awal. Jumlah ini menjadi stok saat buku stok ditambahkan ke AdaStok. Sampai saat itu, hitungan ini masih bisa dibuka lagi.")</p>
+            <p>@L("Add these quantities to stock when the count is final. After that, a difference is corrected with a stock count, and this file cannot be used again.", "Masukkan jumlah ini ke stok setelah hitungannya final. Setelah itu, selisih diperbaiki lewat hitungan stok, dan berkas ini tidak bisa dipakai lagi.")</p>
+            <form method="post" action="@Url("post")">
+                <AntiforgeryToken />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <button class="primary">@L($"Add {review.Positions.Count} quantities to stock", $"Masukkan {review.Positions.Count} jumlah ke stok")</button>
+            </form>
         </section>
     }
     else if (review.CanSave)

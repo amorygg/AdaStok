@@ -126,6 +126,7 @@ app.MapAccounts();
 app.MapBusinesses();
 app.MapCatalog();
 app.MapImports();
+app.MapStock();
 app.Run();
 
 public partial class Program;
