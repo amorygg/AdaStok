@@ -36,4 +36,4 @@ jobs:
           for context in IdentityDb TenantDb; do
             dotnet ef migrations has-pending-model-changes --context $context --project src/AdaStok.Infrastructure --startup-project src/AdaStok.Infrastructure --configuration Release --no-build
           done
-      - run: dotnet test tests/AdaStok.Tests --no-build -c Release
+      - run: dotnet test --project tests/AdaStok.Tests/AdaStok.Tests.csproj --no-build -c Release
