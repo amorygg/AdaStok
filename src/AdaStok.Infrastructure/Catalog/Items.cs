@@ -19,6 +19,8 @@ public sealed record ItemView(ItemRow Item, Guid ProductId, IReadOnlyList<string
 /// <summary>One thing a scanned code can mean.</summary>
 public sealed record Match(ItemRow Item, PackView Pack);
 
+public sealed record LabelView(ItemRow Item, PackView Pack, string? Code);
+
 /// <summary>
 /// Exact holds what the text identifies: one entry is an answer, several need a person to choose.
 /// Similar holds partial matches and is only filled when nothing is exact.
@@ -68,6 +70,15 @@ public sealed partial class Items(TenantGate gate)
             if (sku is null) return Error.NotFound;
             var siblings = await RowsAsync(db.Skus.Where(s => s.ProductId == sku.ProductId && s.Id != skuId).OrderByDescending(s => s.Active).ThenBy(s => s.CodeKey).Take(VariantLimit), cancel);
             return new ItemView(ToRow(sku), sku.ProductId, sku.Product.Axes, sku.Scale, (await PacksAsync(db, [skuId], cancel))[skuId], siblings);
+        }, cancel);
+
+    /// <summary>What to print for one pack. Code is empty until an owner makes one, because staff cannot issue codes.</summary>
+    public Task<Visit<LabelView>> LabelAsync(Caller caller, Guid tenantId, Guid skuId, Guid packId, CancellationToken cancel = default) =>
+        gate.RunAsync<LabelView>(caller, tenantId, new(Permissions.PrintLabels, Module: Modules.Labels), async scope =>
+        {
+            var item = (await RowsAsync(scope.Db.Skus.Where(s => s.Id == skuId), cancel)).SingleOrDefault();
+            if (item is null || (await PacksAsync(scope.Db, [skuId], cancel))[skuId].SingleOrDefault(p => p.Id == packId) is not { } pack) return Error.NotFound;
+            return new LabelView(item, pack, pack.Codes.FirstOrDefault(c => c.Origin == CodeOrigin.Internal)?.Code);
         }, cancel);
 
     /// <summary>Checks that the person may edit the catalog, before a form is shown or its numbers are read.</summary>

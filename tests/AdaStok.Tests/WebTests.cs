@@ -494,6 +494,35 @@ public sealed class CatalogPageTests(TestDatabase db)
     }
 
     [Fact]
+    public async Task A_clerk_prints_labels_once_the_owner_has_made_a_code()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Label", "clothing");
+        await ani.GoAsync(business + "/catalog/new");
+        await ani.SubmitAsync(business + "/catalog/new", ("Name", "Kaos"), ("Code", "K"), ("size", "M"), ("PackLabel", "Lusin"), ("PackFactor", "12"));
+        var make = ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").Last(x => x.EndsWith("/label"));
+        await ani.GoAsync(make + "s");
+        Assert.Contains("This pack has no label code yet", ani.Text);
+        await ani.GoAsync(make[..make.IndexOf("/packs")]);
+        await ani.SubmitAsync(make);
+
+        await ani.GoAsync(business + "/people");
+        var citra = await app.SignedUpAsync("Citra");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", citra.Email), ("Role", ani.Page.QuerySelectorAll("#Role option").Single(o => o.TextContent == "Stock clerk").GetAttribute("value")!), ("Site", "all"));
+        await citra.GoAsync(app.Mail.LinkFor(citra.Email));
+        await citra.SubmitAsync(citra.Path);
+        await citra.GoAsync(make + "s?copies=24&size=sheet");
+        Assert.Equal(24, citra.Page.QuerySelectorAll(".sheet .label").Length);
+        Assert.Contains("1 Lusin = 12 pieces", citra.Page.QuerySelector(".label")!.TextContent);
+        Assert.Equal("size M", citra.Page.QuerySelector(".label .variant")!.TextContent);
+        var printed = citra.Page.QuerySelector(".digits")!.TextContent.Split(' ')[0];
+        await citra.GoAsync(business + "/catalog?find=" + printed);
+        Assert.Equal("1 Lusin = 12 pieces", citra.Page.QuerySelector(".tray h2")!.TextContent);
+
+        await citra.GoAsync(make + "s?copies=99999&size=wall");
+        Assert.Equal(200, citra.Page.QuerySelectorAll(".small .label").Length);
+    }
+
+    [Fact]
     public async Task Staff_can_look_up_but_see_no_edit_controls()
     {
         var (ani, business) = await app.OwnerAsync("Ani", "Toko Staf");

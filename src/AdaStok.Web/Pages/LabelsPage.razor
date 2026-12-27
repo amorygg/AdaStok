@@ -1,0 +1,70 @@
+<Frame Shell="Shell" Title="@L("Print labels", "Cetak label")">
+    <p><a href="/b/@Shell.TenantId/catalog/@View.Item.Id">@ItemLine.Name(View.Item)</a></p>
+    @if (View.Code is null)
+    {
+        <section class="tray">
+            <h2>@L("This pack has no label code yet", "Kemasan ini belum punya kode label")</h2>
+            <p>@(Shell.Permissions.Contains(Permissions.ManageCatalog)
+                ? L("Open the item, choose Change beside the pack, and make a code for your own label.", "Buka barangnya, pilih Ubah di samping kemasan, lalu buat kode untuk label sendiri.")
+                : L("Ask an owner to make one on the item page.", "Minta pemilik membuatnya di halaman barang."))</p>
+        </section>
+    }
+    else
+    {
+        <form method="get">
+            <div class="pair">
+                <Field Name="copies" Label="@L($"How many (1 to {MostCopies})", $"Berapa lembar (1 sampai {MostCopies})")" Type="number" Value="@Copies.ToString()" min="1" max="@MostCopies" required />
+                <Choice Name="size" Label="@L("Label size", "Ukuran label")" Options="Sizes" Value="@Size" Show="SizeName" />
+            </div>
+            <button class="secondary">@L("Update preview", "Perbarui pratinjau")</button>
+        </form>
+        <h2>@L($"Preview: {Copies} on {SizeName(Size)}", $"Pratinjau: {Copies} di {SizeName(Size)}")</h2>
+        <div class="labels @Size" tabindex="0" role="region" aria-label="@L("Label preview", "Pratinjau label")">
+            @for (var i = 0; i < Copies; i++)
+            {
+                <div class="label">
+                    @if (View.Item.Options.Count == 0)
+                    {
+                        <span class="name">@View.Item.Name</span>
+                    }
+                    else
+                    {
+                        @* The variant has its own line, so a long name can never push the size or color off the label. *@
+                        <span class="name short">@View.Item.Name</span>
+                        <span class="name short variant">@ItemLine.Variant(View.Item)</span>
+                    }
+                    <strong>@ItemLine.Contents(View.Pack, View.Item, Shell.Locale)</strong>
+                    <svg viewBox="0 0 113 30" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="@L("Barcode", "Barcode") @View.Code"><path fill="#000" d="@Bars" /></svg>
+                    <span class="digits">@View.Code · @View.Item.Code</span>
+                </div>
+            }
+        </div>
+        <p>
+            <button class="primary" type="button" data-print hidden>@L($"Print {Copies}", $"Cetak {Copies}")</button>
+        </p>
+        <p class="hint">@L("In the print window, choose the same paper size, 100% scale and no headers. If there is no print button here, press Ctrl+P.", "Di jendela cetak, pilih ukuran kertas yang sama, skala 100%, dan tanpa header. Jika tidak ada tombol cetak di sini, tekan Ctrl+P.")</p>
+        <p>@L("Scan the first label to check it before you print the rest.", "Pindai label pertama untuk memeriksanya sebelum mencetak sisanya.")</p>
+        <script src="/print.js" defer></script>
+    }
+</Frame>
+
+@code {
+    public const int MostCopies = 200;
+    public static readonly string[] Sizes = ["small", "large", "sheet"];
+    // The empty margin a scanner needs before the first bar.
+    private const int QuietModules = 11;
+
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public LabelView View { get; set; } = null!;
+    [Parameter] public int Copies { get; set; }
+    [Parameter] public string Size { get; set; } = "";
+
+    private string Bars => string.Concat(Ean13.Bars(View.Code!).Select((bit, i) => bit == '1' ? $"M{i + QuietModules} 0h1v30h-1z" : ""));
+
+    private static string SizeName(string size) => size switch
+    {
+        "small" => L("50 × 30 mm roll", "Rol 50 × 30 mm"),
+        "large" => L("60 × 40 mm roll", "Rol 60 × 40 mm"),
+        _ => L("A4 sheet, 3 across", "Kertas A4, 3 kolom"),
+    };
+}

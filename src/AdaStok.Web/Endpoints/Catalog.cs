@@ -46,6 +46,13 @@ internal static class Catalog
         pages.MapGet("/catalog/{item:guid}", async (Guid tenant, Guid item, string? scan, Guid? pack, string? done, HttpContext http, Items items, CancellationToken cancel) =>
             await ItemAsync(tenant, item, http, items, cancel, scan, pack, done));
 
+        pages.MapGet("/catalog/{item:guid}/packs/{pack:guid}/labels", async (Guid tenant, Guid item, Guid pack, string? copies, string? size, HttpContext http, Items items, CancellationToken cancel) =>
+        {
+            var visit = await items.LabelAsync(http.User.Caller(), tenant, item, pack, cancel);
+            var count = int.TryParse(copies, out var typed) ? Math.Clamp(typed, 1, LabelsPage.MostCopies) : 1;
+            return Reply.Show(http, visit, view => Reply.Page<LabelsPage>(new { visit.Shell, View = view, Copies = count, Size = LabelsPage.Sizes.Contains(size) ? size : LabelsPage.Sizes[0] }));
+        });
+
         void Edit<T>(string route, string done, Func<Edit, Task<Visit<T>>> change) =>
             changes.MapPost("/{item:guid}/" + route, async (Guid tenant, Guid item, IFormCollection form, HttpContext http, Items items, CancellationToken cancel) =>
             {

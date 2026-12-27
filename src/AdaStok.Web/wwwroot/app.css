@@ -311,6 +311,51 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
 @media (forced-colors: active) {
   .tabs a[aria-current] { border-color: Highlight; }
 }
+
+/* Labels are sized in millimeters. A bar is 0.375 mm, exactly three dots on a common 203 dpi label printer. */
+.label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 50mm;
+  height: 30mm;
+  padding: 1.5mm 2mm;
+  overflow: hidden;
+  background: #ffffff;
+  color: #000000;
+  font-size: 8pt;
+  line-height: 1.15;
+  text-align: center;
+}
+.label .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.label .short { -webkit-line-clamp: 1; }
+.label .variant { font-weight: 700; }
+.label strong { font-size: 10pt; }
+.label svg { display: block; width: 42.375mm; height: 10mm; }
+.label .digits { font-size: 7.5pt; letter-spacing: 0.08em; }
+.large .label { width: 60mm; height: 40mm; font-size: 10pt; }
+.large .label strong { font-size: 13pt; }
+.large .label svg { height: 15mm; }
+.sheet .label { width: 63mm; height: 38mm; font-size: 9pt; }
+.sheet .label svg { height: 14mm; }
+@media screen {
+  .labels { padding: 1rem; background: var(--shelf); border: 1px solid var(--rule); overflow-x: auto; }
+  .labels .label { border: 1px solid var(--edge); }
+  /* One label is enough to check the text. The rest appear on paper. */
+  .labels .label + .label { display: none; }
+}
+@page { margin: 10mm; }
+@page small { size: 50mm 30mm; margin: 0; }
+@page large { size: 60mm 40mm; margin: 0; }
+@page sheet { size: A4; margin: 10mm; }
 @media print {
   .top, .tabs, form, .skip, .button { display: none; }
+  main:has(.labels) { max-width: none; padding: 0; gap: 0; display: block; }
+  main:has(.labels) > :not(.labels) { display: none; }
+  .small .label { page: small; break-after: page; }
+  .large .label { page: large; break-after: page; }
+  .labels .label:last-child { break-after: auto; }
+  .sheet { page: sheet; display: grid; grid-template-columns: repeat(3, 63mm); }
+  .sheet .label { break-inside: avoid; }
 }

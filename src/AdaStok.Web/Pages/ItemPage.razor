@@ -36,6 +36,10 @@
                         </ul>
                     }
                 </div>
+                @if (MayPrint && pack.Codes.Any(c => c.Origin == CodeOrigin.Internal))
+                {
+                    <a class="button secondary" href="@Url($"packs/{pack.Id}/labels")">@L("Print labels", "Cetak label")<span class="unseen"> @ItemLine.PackName(pack)</span></a>
+                }
                 @if (MayEdit)
                 {
                     <details open="@(Draft?.Pack == pack.Id)">
@@ -162,6 +166,7 @@
     [Parameter] public ItemDraft? Draft { get; set; }
 
     private bool MayEdit => Shell.Permissions.Contains(Permissions.ManageCatalog);
+    private bool MayPrint => Shell.Permissions.Contains(Permissions.PrintLabels) && Shell.Modules.Contains(Modules.Labels);
     private PackView? Scanned => Scan is null ? null : View.Packs.FirstOrDefault(p => p.Id == Pack);
     private string Url(string path) => $"/b/{Shell.TenantId}/catalog/{View.Item.Id}/{path}";
     private bool Is(string form, PackView? pack) => Draft?.Form == form && Draft.Pack == pack?.Id;

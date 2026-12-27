@@ -13,8 +13,9 @@
     [Parameter, EditorRequired] public ItemRow Item { get; set; } = null!;
 
     /// <summary>Names the variant in words, so nobody has to tell red from blue by a swatch.</summary>
-    internal static string Name(ItemRow item) => item.Options.Count == 0 ? item.Name
-        : $"{item.Name}, {string.Join(", ", Axes.All.Where(item.Options.ContainsKey).Select(a => $"{Axis(a).ToLowerInvariant()} {item.Options[a]}"))}";
+    internal static string Name(ItemRow item) => item.Options.Count == 0 ? item.Name : $"{item.Name}, {Variant(item)}";
+
+    internal static string Variant(ItemRow item) => string.Join(", ", Axes.All.Where(item.Options.ContainsKey).Select(a => $"{Axis(a).ToLowerInvariant()} {item.Options[a]}"));
 
     internal static string PackName(PackView pack) => pack.IsBase ? (Current == "id" ? Unit(pack.Label) : Unit(pack.Label, 1)) : pack.Label;
     internal static string Contents(PackView pack, ItemRow item, string locale) => pack.IsBase
