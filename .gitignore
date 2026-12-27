@@ -1,0 +1,5 @@
+# Planning documents stay local
+*.md
+
+# Reading edition: contains the full text of the ignored planning documents
+/AdaStok.html
