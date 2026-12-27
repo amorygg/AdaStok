@@ -1,0 +1,36 @@
+<Front Title="@(Offer is null ? L("Invitation not available", "Undangan tidak tersedia") : L($"Join {Offer.BusinessName}", $"Bergabung dengan {Offer.BusinessName}"))">
+    <Problem Error="Error" Title="@L("Not joined", "Belum bergabung")" LinkToField="false" />
+    @if (Offer is not null)
+    {
+        <dl class="facts">
+            <div><dt>@L("Role", "Peran")</dt><dd><strong>@Role(Offer.RoleKey)</strong> @RoleDuty(Offer.RoleKey)</dd></div>
+            <div><dt>@L("Site", "Lokasi")</dt><dd>@(Offer.SiteName ?? L("All sites", "Semua lokasi"))</dd></div>
+            <div><dt>@L("Invited address", "Alamat yang diundang")</dt><dd>@Offer.Email</dd></div>
+        </dl>
+        @if (SignedInAs is null)
+        {
+            <p>@L("Sign in with the invited address to join.", "Masuk dengan alamat yang diundang untuk bergabung.")</p>
+            <p class="actions">
+                <a class="button primary" href="/sign-in?returnUrl=@Return">@L("Sign in to join", "Masuk untuk bergabung")</a>
+                <a class="button secondary" href="/register?returnUrl=@Return">@L("Create an account", "Buat akun")</a>
+            </p>
+        }
+        else
+        {
+            <p>@L("You are signed in as", "Anda masuk sebagai") <strong>@SignedInAs</strong>.</p>
+            <form method="post" action="/invite/@Token">
+                <AntiforgeryToken />
+                <button class="primary">@L($"Join {Offer.BusinessName}", $"Bergabung dengan {Offer.BusinessName}")</button>
+            </form>
+        }
+    }
+</Front>
+
+@code {
+    [Parameter] public string Token { get; set; } = "";
+    [Parameter] public InvitationOffer? Offer { get; set; }
+    [Parameter] public string? SignedInAs { get; set; }
+    [Parameter] public Error? Error { get; set; }
+
+    private string Return => Uri.EscapeDataString($"/invite/{Token}");
+}

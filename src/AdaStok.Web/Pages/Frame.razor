@@ -1,0 +1,60 @@
+@* Pages inside a business. The bin label keeps the business and site in view on every screen. *@
+<PageTitle>@Title · @Shell.BusinessName</PageTitle>
+<header class="top">
+    <a class="home" href="@Url("today")" aria-label="@L("AdaStok, today's work", "AdaStok, pekerjaan hari ini")"><Logo SymbolOnPhone="true" /></a>
+    <div class="bin station">
+        <strong>@Shell.BusinessName</strong>
+        <span>@(Site is null ? SitesInReach() : $"{Site.Code} · {Site.Name}")</span>
+    </div>
+    <div class="tools">
+        @* On a phone, language and business are on the account page. *@
+        <span class="wide"><LanguageSwitch /></span>
+        <a class="quiet wide" href="/businesses">@L("Switch business", "Ganti usaha")</a>
+        <a class="quiet" href="/account">@L("Account", "Akun")</a>
+        <form method="post" action="/lock">
+            <AntiforgeryToken />
+            <input type="hidden" name="tenant" value="@Shell.TenantId" />
+            <input type="hidden" name="site" value="@Site?.Id" />
+            <button class="secondary">@L("Lock or change operator", "Kunci atau ganti petugas")</button>
+        </form>
+    </div>
+</header>
+<nav class="tabs" aria-label="@L("Business", "Usaha")">
+    <ul>
+        @foreach (var (path, label) in Destinations())
+        {
+            <li><a href="@Url(path)" aria-current="@(IsHere(path) ? "page" : null)">@label</a></li>
+        }
+    </ul>
+</nav>
+<main id="content">
+    <h1>@Title</h1>
+    @ChildContent
+</main>
+
+@code {
+    [CascadingParameter] public HttpContext Http { get; set; } = null!;
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public SiteView? Site { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Url(string path) => $"/b/{Shell.TenantId}/{path}";
+    private bool IsHere(string path) => Http.Request.Path.StartsWithSegments(Url(path));
+
+    private string SitesInReach() => Shell.Sites switch
+    {
+        [] => L("No site assigned", "Belum ada lokasi"),
+        [var only] => $"{only.Code} · {only.Name}",
+        var several => L($"{several.Count} sites", $"{several.Count} lokasi"),
+    };
+
+    private IEnumerable<(string, string)> Destinations()
+    {
+        yield return ("today", L("Today", "Hari ini"));
+        if (Shell.Permissions.Contains(Permissions.ManageMembers)) yield return ("people", L("People", "Orang"));
+        if (Shell.Permissions.Contains(Permissions.ManageSites)) yield return ("sites", L("Sites", "Lokasi"));
+        if (Shell.Permissions.Contains(Permissions.PublishSettings)) yield return ("settings", L("Settings", "Aturan"));
+        if (Shell.Permissions.Contains(Permissions.ReadAudit)) yield return ("history", L("History", "Riwayat"));
+    }
+}

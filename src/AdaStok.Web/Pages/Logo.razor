@@ -1,0 +1,18 @@
+@* Two files, because the brand guide uses the white artwork on dark surfaces. CSS shows one of them. *@
+<span class="logo @(SymbolOnPhone ? "symbol" : null)" role="img" aria-label="AdaStok">
+    @foreach (var (tone, suffix) in new[] { ("on-light", ""), ("on-dark", "-reverse") })
+    {
+        <picture class="@tone">
+            @if (SymbolOnPhone)
+            {
+                <source media="(max-width: 39.99rem)" srcset="/mark@(suffix).svg" width="40" height="40" />
+            }
+            <img src="/logo@(suffix).svg" width="158" height="34" alt="" />
+        </picture>
+    }
+</span>
+
+@code {
+    /// <summary>Inside a business the phone header needs the room for the business and site.</summary>
+    [Parameter] public bool SymbolOnPhone { get; set; }
+}

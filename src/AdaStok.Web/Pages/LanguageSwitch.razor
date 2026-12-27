@@ -1,0 +1,16 @@
+<form class="language" method="post" action="/preferences">
+    <AntiforgeryToken />
+    <input type="hidden" name="returnUrl" value="@Reply.ReturnPath(Http)" />
+    @if (Current == "id")
+    {
+        <button class="quiet" name="language" value="en" lang="en">English</button>
+    }
+    else
+    {
+        <button class="quiet" name="language" value="id" lang="id">Bahasa Indonesia</button>
+    }
+</form>
+
+@code {
+    [CascadingParameter] public HttpContext Http { get; set; } = null!;
+}

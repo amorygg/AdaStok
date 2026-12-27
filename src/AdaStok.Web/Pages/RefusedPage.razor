@@ -1,0 +1,20 @@
+@if (Shell is null)
+{
+    <Front Title="@L("No access", "Tidak ada akses")"><p>@Message(Error)</p></Front>
+}
+else
+{
+    <Frame Shell="Shell" Title="@L("No access", "Tidak ada akses")">
+        <p>@Message(Error)</p>
+        @if (Error.Names is { Count: > 0 } names)
+        {
+            <p>@L("These people can change your role:", "Orang yang bisa mengubah peran Anda:") <strong>@string.Join(", ", names)</strong></p>
+        }
+        <p><a href="/b/@Shell.TenantId/today">@L("Back to today", "Kembali ke hari ini")</a></p>
+    </Frame>
+}
+
+@code {
+    [Parameter] public Shell? Shell { get; set; }
+    [Parameter] public Error Error { get; set; } = null!;
+}

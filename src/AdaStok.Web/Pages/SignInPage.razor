@@ -1,0 +1,36 @@
+<Front Title="@(Station is null ? L("Sign in", "Masuk") : L("Station locked", "Perangkat terkunci"))">
+    @if (Station is not null)
+    {
+        <div class="bin">
+            <strong>@Station.Business</strong>
+            <span>@Station.Site</span>
+        </div>
+        <p>@L("The next operator signs in with their own account.", "Petugas berikutnya masuk dengan akunnya sendiri.")</p>
+    }
+    <Problem Error="Error" Title="@L("Not signed in", "Belum masuk")" />
+    <form method="post" action="/sign-in">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <Field Name="Email" Label="@L("Email", "Email")" Type="email" Value="@Email" autocomplete="username" required />
+        <Field Name="Password" Label="@L("Password", "Kata sandi")" Type="password" autocomplete="current-password" required />
+        <button class="primary">@L("Sign in", "Masuk")</button>
+    </form>
+    <ul class="links">
+        <li><a href="/forgot-password">@L("Reset a forgotten password", "Atur ulang kata sandi yang terlupa")</a></li>
+        <li><a href="/register?returnUrl=@Uri.EscapeDataString(ReturnUrl)">@L("Create an account", "Buat akun")</a></li>
+    </ul>
+    @if (Station is not null)
+    {
+        <form method="post" action="/station/clear">
+            <AntiforgeryToken />
+            <button class="quiet">@L("Use this device for another business", "Gunakan perangkat ini untuk usaha lain")</button>
+        </form>
+    }
+</Front>
+
+@code {
+    [Parameter] public string ReturnUrl { get; set; } = "/";
+    [Parameter] public Station? Station { get; set; }
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public Error? Error { get; set; }
+}

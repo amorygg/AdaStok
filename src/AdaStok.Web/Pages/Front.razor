@@ -1,0 +1,26 @@
+@* Pages outside a business: sign-in, account recovery, choosing a workspace. *@
+<PageTitle>@Title · AdaStok</PageTitle>
+<header class="top">
+    <a class="home" href="/" aria-label="@L("AdaStok home", "Beranda AdaStok")"><Logo /></a>
+    <div class="tools">
+        <LanguageSwitch />
+        @if (Http.User.Identity!.IsAuthenticated)
+        {
+            <a class="quiet" href="/account">@L("Account", "Akun")</a>
+            <form method="post" action="/sign-out">
+                <AntiforgeryToken />
+                <button class="quiet">@L("Sign out", "Keluar")</button>
+            </form>
+        }
+    </div>
+</header>
+<main id="content" class="front">
+    <h1>@Title</h1>
+    @ChildContent
+</main>
+
+@code {
+    [CascadingParameter] public HttpContext Http { get; set; } = null!;
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

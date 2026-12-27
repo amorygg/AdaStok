@@ -1,0 +1,15 @@
+<Front Title="@L("Save your recovery codes", "Simpan kode pemulihan Anda")">
+    <p>@L("Each code signs you in once if you lose your phone. Print them or write them down, and keep them away from this device. They are not shown again.", "Setiap kode bisa dipakai masuk satu kali jika ponsel Anda hilang. Cetak atau tulis, lalu simpan jauh dari perangkat ini. Kode tidak akan ditampilkan lagi.")</p>
+    <ul class="codes">
+        @foreach (var recovery in Codes)
+        {
+            <li><code>@recovery</code></li>
+        }
+    </ul>
+    <p><a class="button primary" href="@ReturnUrl">@L("I saved the codes. Continue", "Kode sudah saya simpan. Lanjutkan")</a></p>
+</Front>
+
+@code {
+    [Parameter] public IReadOnlyList<string> Codes { get; set; } = [];
+    [Parameter] public string ReturnUrl { get; set; } = "/";
+}

@@ -1,0 +1,46 @@
+<Frame Shell="Shell" Title="@(RestoredFrom is null ? L("Review changes", "Tinjau perubahan") : L($"Restore revision {RestoredFrom}", $"Pulihkan revisi {RestoredFrom}"))">
+    <Problem Error="Error" Title="@L("This revision cannot be used now", "Revisi ini tidak bisa dipakai sekarang")" LinkToField="false" />
+    <p>@L($"These differ from revision {Preview.BaseRevision}, which is in use. Records already saved keep their original values.", $"Ini berbeda dari revisi {Preview.BaseRevision} yang sedang dipakai. Catatan yang sudah tersimpan tetap memakai nilai aslinya.")</p>
+    <table>
+        <thead><tr><th scope="col">@L("Setting", "Pengaturan")</th><th scope="col">@L("Now", "Sekarang")</th><th scope="col">@L("After", "Setelah")</th></tr></thead>
+        <tbody>
+            @foreach (var change in Preview.Changes)
+            {
+                <tr>
+                    <th scope="row">@Setting(change.Field)</th>
+                    <td data-label="@L("Now", "Sekarang")">@SettingValue(change.Before)</td>
+                    <td data-label="@L("After", "Setelah")"><strong>@SettingValue(change.After)</strong></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (Preview.AffectedPeople.Count > 0)
+    {
+        <p><strong>@L("These people lose part of their work:", "Orang yang kehilangan sebagian tugasnya:")</strong> @string.Join(", ", Preview.AffectedPeople)</p>
+    }
+    @if (Error is null)
+    {
+        <form method="post" action="/b/@Shell.TenantId/settings/publish">
+            <AntiforgeryToken />
+            <input type="hidden" name="BaseRevision" value="@Preview.BaseRevision" />
+            <input type="hidden" name="RestoredFrom" value="@RestoredFrom" />
+            <input type="hidden" name="Currency" value="@Preview.Proposed.Currency" />
+            <input type="hidden" name="TimeZone" value="@Preview.Proposed.TimeZone" />
+            <input type="hidden" name="Locale" value="@Preview.Proposed.Locale" />
+            <input type="hidden" name="SeparateReviewer" value="@(Preview.Proposed.SeparateReviewer ? "on" : "off")" />
+            @foreach (var module in Preview.Proposed.EnabledModules)
+            {
+                <input type="hidden" name="Module" value="@module" />
+            }
+            <button class="primary">@L($"Publish revision {Preview.BaseRevision + 1}", $"Terbitkan revisi {Preview.BaseRevision + 1}")</button>
+        </form>
+    }
+    <p><a href="/b/@Shell.TenantId/settings">@L("Discard and go back to settings", "Buang dan kembali ke pengaturan")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public SettingsPreview Preview { get; set; } = null!;
+    [Parameter] public int? RestoredFrom { get; set; }
+    [Parameter] public Error? Error { get; set; }
+}

@@ -1,0 +1,22 @@
+<Front Title="@Heading">
+    <p>@Advice</p>
+    <p><a class="button primary" href="/">@L("Go to the start page", "Ke halaman awal")</a></p>
+</Front>
+
+@code {
+    [Parameter] public int Status { get; set; }
+
+    private string Heading => Status switch
+    {
+        400 => L("This form is out of date", "Formulir ini sudah kedaluwarsa"),
+        429 => L("Too many attempts", "Terlalu banyak percobaan"),
+        _ => L("AdaStok could not finish this", "AdaStok tidak dapat menyelesaikannya"),
+    };
+
+    private string Advice => Status switch
+    {
+        400 => L("Nothing was changed. The operator or session changed since the page was opened. Go back, reload the page and submit it again.", "Tidak ada yang berubah. Petugas atau sesi sudah berganti sejak halaman dibuka. Kembali, muat ulang halaman, lalu kirim lagi."),
+        429 => L("Wait one minute, then try again.", "Tunggu satu menit, lalu coba lagi."),
+        _ => L("Check whether your change was saved before you repeat it.", "Periksa apakah perubahan Anda sudah tersimpan sebelum mengulanginya."),
+    };
+}

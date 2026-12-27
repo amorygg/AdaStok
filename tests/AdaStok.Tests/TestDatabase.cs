@@ -27,6 +27,7 @@ public sealed class TestDatabase : IAsyncLifetime
     public string AppConnection { get; private set; } = "";
     public string OwnerConnection { get; private set; } = "";
     public MovableClock Clock { get; } = new();
+    public TestApp App { get; private set; } = null!;
     public Workspaces Workspaces => _services.GetRequiredService<Workspaces>();
     public Sites Sites => _services.GetRequiredService<Sites>();
     public People People => _services.GetRequiredService<People>();
@@ -50,10 +51,14 @@ public sealed class TestDatabase : IAsyncLifetime
         AppConnection = ConnectionFor($"test_app_{_id}", password);
         await DatabaseSetup.MigrateAsync(OwnerConnection);
         _services = new ServiceCollection().AddSingleton<TimeProvider>(Clock).AddAdaStokData(AppConnection).BuildServiceProvider();
+        App = new TestApp(this);
+        // Starts the server once, before tests ask for it in parallel.
+        _ = App.Server;
     }
 
     public async ValueTask DisposeAsync()
     {
+        if (App is not null) await App.DisposeAsync();
         if (_services is not null) await _services.DisposeAsync();
         NpgsqlConnection.ClearAllPools();
         await AdminAsync($"DROP DATABASE IF EXISTS test_{_id} WITH (FORCE)");

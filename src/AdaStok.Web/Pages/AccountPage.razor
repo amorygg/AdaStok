@@ -1,0 +1,40 @@
+<Front Title="@L("Your account", "Akun Anda")">
+    @if (Saved)
+    {
+        <p class="done" role="status">@L("Preferences saved.", "Preferensi tersimpan.")</p>
+    }
+    <dl class="facts">
+        <div><dt>@L("Name", "Nama")</dt><dd>@User.DisplayName</dd></div>
+        <div><dt>@L("Email", "Email")</dt><dd>@User.Email</dd></div>
+        <div>
+            <dt>@L("Two-step sign-in", "Masuk dua langkah")</dt>
+            <dd>@(User.TwoFactorEnabled ? L("On", "Aktif") : L("Off", "Tidak aktif")). <a href="/account/two-step?returnUrl=/account">@(User.TwoFactorEnabled ? L("Manage two-step sign-in", "Kelola masuk dua langkah") : L("Turn on two-step sign-in", "Aktifkan masuk dua langkah"))</a></dd>
+        </div>
+    </dl>
+    <h2>@L("Preferences", "Preferensi")</h2>
+    <form method="post" action="/preferences">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="/account?saved=true" />
+        <Choice Name="language" Label="@L("Language", "Bahasa")" Options="Supported" Value="@Current" Show="@(l => l == "id" ? "Bahasa Indonesia" : "English")" />
+        <Choice Name="theme" Label="@L("Appearance", "Tampilan")" Options="Themes" Value="@Theme" Show="ThemeName" />
+        <button class="primary">@L("Save preferences", "Simpan preferensi")</button>
+    </form>
+    <p><a href="/businesses">@L("Choose a business", "Pilih usaha")</a></p>
+</Front>
+
+@code {
+    private static readonly string[] Themes = ["system", "light", "dark"];
+
+    [CascadingParameter] public HttpContext Http { get; set; } = null!;
+    [Parameter] public AppUser User { get; set; } = null!;
+    [Parameter] public bool Saved { get; set; }
+
+    private string Theme => Http.Request.Cookies[Accounts.ThemeCookie] ?? "system";
+
+    private static string ThemeName(string theme) => theme switch
+    {
+        "light" => L("Light", "Terang"),
+        "dark" => L("Dark", "Gelap"),
+        _ => L("Same as this device", "Ikuti perangkat ini"),
+    };
+}

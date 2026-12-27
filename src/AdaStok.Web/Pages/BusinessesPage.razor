@@ -1,0 +1,21 @@
+<Front Title="@L("Choose a business", "Pilih usaha")">
+    @if (Items.Count == 0)
+    {
+        <p>@L("You are not part of a business yet. Create one for your shop, or open the invitation link a colleague sent you.", "Anda belum tergabung dalam usaha. Buat usaha untuk toko Anda, atau buka tautan undangan dari rekan kerja.")</p>
+        <p><a class="button primary" href="/businesses/new">@L("Create a business", "Buat usaha")</a></p>
+    }
+    else
+    {
+        <ul class="shelf">
+            @foreach (var (tenant, name) in Items)
+            {
+                <li><a class="bin" href="/b/@tenant/today"><strong>@name</strong></a></li>
+            }
+        </ul>
+        <p><a href="/businesses/new">@L("Create another business", "Buat usaha lain")</a></p>
+    }
+</Front>
+
+@code {
+    [Parameter] public IReadOnlyList<(Guid TenantId, string Name)> Items { get; set; } = [];
+}

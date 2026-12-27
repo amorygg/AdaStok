@@ -1,0 +1,17 @@
+<Front Title="@(Confirmed ? L("Email confirmed", "Email terkonfirmasi") : L("Email not confirmed", "Email belum terkonfirmasi"))">
+    @if (Confirmed)
+    {
+        <p>@L("Your account is ready.", "Akun Anda siap dipakai.")</p>
+        <p><a class="button primary" href="/sign-in?returnUrl=@Uri.EscapeDataString(ReturnUrl)">@L("Sign in", "Masuk")</a></p>
+    }
+    else
+    {
+        <p>@L("This link has expired or is incomplete. Enter your email on the next page and we will send a new one.", "Tautan ini sudah kedaluwarsa atau tidak lengkap. Isi email Anda di halaman berikut dan kami akan mengirim tautan baru.")</p>
+        <p><a class="button primary" href="/forgot-password">@L("Send a new link", "Kirim tautan baru")</a></p>
+    }
+</Front>
+
+@code {
+    [Parameter] public bool Confirmed { get; set; }
+    [Parameter] public string ReturnUrl { get; set; } = "/";
+}

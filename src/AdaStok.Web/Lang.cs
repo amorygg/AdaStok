@@ -1,0 +1,173 @@
+using System.Globalization;
+using AdaStok.Core;
+using AdaStok.Core.Access;
+using AdaStok.Core.Settings;
+
+namespace AdaStok.Web;
+
+/// <summary>
+/// Interface text. Both languages sit side by side, so a missing translation cannot compile.
+/// This is the reader's language, not the reporting language of the business.
+/// </summary>
+public static class Lang
+{
+    public static readonly IReadOnlyList<string> Supported = ["id", "en"];
+
+    public static string Current => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "id" ? "id" : "en";
+
+    public static string L(string en, string id) => Current == "id" ? id : en;
+
+    public static string Role(string key) => key switch
+    {
+        Roles.Owner => L("Owner", "Pemilik"),
+        Roles.Manager => L("Branch manager", "Kepala cabang"),
+        Roles.Clerk => L("Stock clerk", "Petugas stok"),
+        Roles.Counter => L("Counter staff", "Petugas kasir"),
+        Roles.Buyer => L("Buyer", "Bagian pembelian"),
+        Roles.Auditor => L("Auditor", "Auditor"),
+        _ => key,
+    };
+
+    public static string RoleDuty(string key) => key switch
+    {
+        Roles.Owner => L("Runs the business account: people, sites, settings and every stock task.", "Mengelola akun usaha: orang, lokasi, pengaturan, dan semua tugas stok."),
+        Roles.Manager => L("Reviews counts and corrections, and moves stock at assigned sites.", "Memeriksa hitungan dan koreksi, serta memindahkan stok di lokasinya."),
+        Roles.Clerk => L("Receives, moves and counts stock, and prints labels.", "Menerima, memindahkan, dan menghitung stok, serta mencetak label."),
+        Roles.Counter => L("Looks up stock, reserves and issues goods, and starts returns.", "Mencari stok, memesan dan mengeluarkan barang, serta mencatat retur."),
+        Roles.Buyer => L("Manages suppliers and purchase orders, and sees supplier cost.", "Mengelola pemasok dan pesanan pembelian, serta melihat harga beli."),
+        Roles.Auditor => L("Reads stock and history. Cannot change anything.", "Membaca stok dan riwayat. Tidak dapat mengubah apa pun."),
+        _ => "",
+    };
+
+    public static string Template(string key) => key switch
+    {
+        "retail" => L("Single shop", "Satu toko"),
+        "wholesale" => L("Wholesale or distributor", "Grosir atau distributor"),
+        "clothing" => L("Clothing", "Pakaian"),
+        _ => key,
+    };
+
+    public static string TemplateDuty(string key) => key switch
+    {
+        "retail" => L("Receive boxes, sell pieces, count and reorder in one shop.", "Terima per dus, jual per buah, hitung, dan pesan ulang di satu toko."),
+        "wholesale" => L("Buy on orders, hold stock for customers and move it between a warehouse and shops.", "Beli lewat pesanan, simpan stok untuk pelanggan, dan pindahkan antara gudang dan toko."),
+        "clothing" => L("Track each size and color, print labels and take returns.", "Lacak tiap ukuran dan warna, cetak label, dan terima retur."),
+        _ => "",
+    };
+
+    public static string Module(string key) => key switch
+    {
+        Modules.Catalog => L("Product catalog", "Katalog barang"),
+        Modules.Variants => L("Sizes and colors", "Ukuran dan warna"),
+        Modules.Labels => L("Barcode labels", "Label barcode"),
+        Modules.DirectReceipt => L("Receive without a purchase order", "Terima barang tanpa pesanan pembelian"),
+        Modules.DirectIssue => L("Issue goods", "Keluarkan barang"),
+        Modules.Counts => L("Stock counts", "Hitung stok (stok opname)"),
+        Modules.Reorder => L("Low stock and reorder", "Stok menipis dan pesan ulang"),
+        Modules.Purchasing => L("Purchase orders", "Pesanan pembelian"),
+        Modules.Reservations => L("Reserve stock for customers", "Pesan stok untuk pelanggan"),
+        Modules.Transfers => L("Transfers between sites", "Pindah barang antarlokasi"),
+        Modules.Returns => L("Customer returns", "Retur pelanggan"),
+        _ => key,
+    };
+
+    public static string Setting(string field) => field.StartsWith("module:") ? Module(field[7..]) : field switch
+    {
+        nameof(BusinessSettings.Currency) => L("Currency", "Mata uang"),
+        nameof(BusinessSettings.TimeZone) => L("Time zone", "Zona waktu"),
+        nameof(BusinessSettings.Locale) => L("Number and date format", "Format angka dan tanggal"),
+        nameof(BusinessSettings.SeparateReviewer) => L("Second person approves corrections", "Koreksi disetujui orang kedua"),
+        _ => field,
+    };
+
+    public static string SettingValue(string value) => value switch
+    {
+        "on" => L("On", "Aktif"),
+        "off" => L("Off", "Tidak aktif"),
+        "id-ID" => L("Indonesian (1.250,5)", "Indonesia (1.250,5)"),
+        "en" => L("English (1,250.5)", "Inggris (1,250.5)"),
+        _ => Zone(value),
+    };
+
+    public static string Zone(string id) => id switch
+    {
+        "Asia/Jakarta" => "Jakarta (WIB)",
+        "Asia/Makassar" => "Makassar (WITA)",
+        "Asia/Jayapura" => "Jayapura (WIT)",
+        "Asia/Kuala_Lumpur" => "Kuala Lumpur",
+        "Asia/Singapore" => "Singapore",
+        "Etc/UTC" => "UTC",
+        _ => id,
+    };
+
+    public static string At(DateTimeOffset time, string zone)
+    {
+        var local = TimeZoneInfo.ConvertTime(time, TimeZoneInfo.FindSystemTimeZoneById(zone));
+        var suffix = zone switch { "Asia/Jakarta" => "WIB", "Asia/Makassar" => "WITA", "Asia/Jayapura" => "WIT", _ => Zone(zone) };
+        return $"{local.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture)} {suffix}";
+    }
+
+    public static string AuditAction(string action) => action switch
+    {
+        "business.created" => L("Created the business", "Membuat usaha"),
+        "site.added" => L("Added a site", "Menambah lokasi"),
+        "site.closed" => L("Closed a site", "Menutup lokasi"),
+        "site.reopened" => L("Reopened a site", "Membuka kembali lokasi"),
+        "person.invited" => L("Invited a person", "Mengundang orang"),
+        "person.joined" => L("Joined the business", "Bergabung dengan usaha"),
+        "person.suspended" => L("Suspended a person", "Menonaktifkan orang"),
+        "person.reactivated" => L("Restored a person", "Mengaktifkan kembali orang"),
+        "invitation.revoked" => L("Withdrew an invitation", "Membatalkan undangan"),
+        "role.granted" => L("Gave a role", "Memberi peran"),
+        "role.ended" => L("Removed a role", "Mencabut peran"),
+        "settings.published" => L("Published settings", "Menerbitkan pengaturan"),
+        _ => action,
+    };
+
+    public static string AuditDetail(string key, string value) => key switch
+    {
+        "role" => $"{L("Role", "Peran")}: {Role(value)}",
+        "site" => $"{L("Site", "Lokasi")}: {(value == "*" ? L("all sites", "semua lokasi") : value)}",
+        "template" => $"{L("Template", "Templat")}: {Template(value)}",
+        "name" => $"{L("Name", "Nama")}: {value}",
+        _ when value.Split(" > ") is [var before, var after] => $"{Setting(key)}: {SettingValue(before)} {L("to", "menjadi")} {SettingValue(after)}",
+        _ => $"{key}: {value}",
+    };
+
+    public static string Message(Error error) => error.Code switch
+    {
+        "last_owner" => L("This business needs at least one active owner. Give another person the owner role first.", "Usaha ini perlu paling sedikit satu pemilik aktif. Beri peran pemilik kepada orang lain dulu."),
+        "reviewers_needed" => L("Approval by a second person needs two active people who can approve corrections. Invite or keep a second one first.", "Persetujuan orang kedua memerlukan dua orang aktif yang bisa menyetujui koreksi. Undang atau pertahankan orang kedua dulu."),
+        "incompatible_duties" => L($"One person cannot both count stock and approve the correction: {Names(error)}. Remove one of the two roles.", $"Satu orang tidak boleh menghitung stok sekaligus menyetujui koreksinya: {Names(error)}. Cabut salah satu perannya."),
+        "last_site" => L("This is the only open site. Add or reopen another one before you close it.", "Ini satu-satunya lokasi yang buka. Tambah atau buka lokasi lain sebelum menutupnya."),
+        "site_code_taken" => L("Another site already uses this code. Choose a different one.", "Kode ini sudah dipakai lokasi lain. Pilih kode yang berbeda."),
+        "site_code_format" => L("Use 1 to 12 letters, digits or hyphens, for example JKT or GUDANG-2.", "Gunakan 1 sampai 12 huruf, angka, atau tanda hubung, misalnya JKT atau GUDANG-2."),
+        "name_required" => L("Enter a name of up to 100 characters.", "Isi nama, paling banyak 100 karakter."),
+        "email_invalid" => L("Enter a full email address, for example name@example.com.", "Isi alamat email lengkap, misalnya nama@example.com."),
+        "role_required" => L("Choose a role.", "Pilih peran."),
+        "site_required" => L("Choose a site, or choose all sites.", "Pilih lokasi, atau pilih semua lokasi."),
+        "role_needs_all_sites" => L("This role covers the whole business. Choose all sites.", "Peran ini berlaku untuk seluruh usaha. Pilih semua lokasi."),
+        "already_has_role" => L("This person already has that role there.", "Orang ini sudah punya peran itu di sana."),
+        "settings_changed" => L("Someone published other settings while you were editing. Check the current settings, then make your change again.", "Ada orang lain yang menerbitkan pengaturan saat Anda mengubahnya. Periksa pengaturan terbaru, lalu ulangi perubahan Anda."),
+        "catalog_required" => L("The product catalog must stay on.", "Katalog barang harus tetap aktif."),
+        "reservations_need_issue" => L("Reserving stock needs the issue goods feature. Turn both on, or turn reservations off.", "Pemesanan stok memerlukan fitur keluarkan barang. Aktifkan keduanya, atau matikan pemesanan."),
+        "returns_need_issue" => L("Customer returns need the issue goods feature. Turn both on, or turn returns off.", "Retur pelanggan memerlukan fitur keluarkan barang. Aktifkan keduanya, atau matikan retur."),
+        "unknown_currency" or "unknown_locale" or "unknown_time_zone" or "unknown_module" or "unknown_template" => L("Choose one of the listed options.", "Pilih salah satu pilihan yang tersedia."),
+        "invitation_gone" => L("This invitation link no longer works. It may have expired, been used or been withdrawn. Ask the person who invited you for a new one.", "Tautan undangan ini tidak berlaku lagi. Mungkin sudah kedaluwarsa, terpakai, atau dibatalkan. Minta tautan baru kepada orang yang mengundang Anda."),
+        "invitation_other_email" => L("This invitation is for a different email address. Sign in with the invited address.", "Undangan ini untuk alamat email lain. Masuk dengan alamat yang diundang."),
+        "membership_suspended" => L("Your access to this business is suspended. Ask an owner to restore it.", "Akses Anda ke usaha ini dinonaktifkan. Minta pemilik untuk mengaktifkannya kembali."),
+        "business_closed" => L("This business account is suspended or closed.", "Akun usaha ini dinonaktifkan atau ditutup."),
+        "permission_needed" => L("Your role does not include this page.", "Peran Anda tidak mencakup halaman ini."),
+        "try_again" => L("The business was not created. Submit the form again.", "Usaha belum dibuat. Kirim formulir ini lagi."),
+        "sign_in_failed" => L("The email or password is wrong, or the email is not confirmed yet.", "Email atau kata sandi salah, atau email belum dikonfirmasi."),
+        "locked_out" => L("Too many attempts. Wait 5 minutes, then try again.", "Terlalu banyak percobaan. Tunggu 5 menit, lalu coba lagi."),
+        "code_wrong" => L("That code is not correct. Enter the newest code from your authenticator app.", "Kode itu salah. Masukkan kode terbaru dari aplikasi autentikator."),
+        "recovery_code_wrong" => L("That recovery code is not correct or was already used.", "Kode pemulihan itu salah atau sudah dipakai."),
+        "password_wrong" => L("The password is wrong.", "Kata sandi salah."),
+        "password_short" => L("Use a password of at least 10 characters.", "Gunakan kata sandi paling sedikit 10 karakter."),
+        "link_expired" => L("This link has expired or was already used. Ask for a new one.", "Tautan ini sudah kedaluwarsa atau terpakai. Minta tautan baru."),
+        _ => L("Something went wrong. Nothing was changed. Try again.", "Terjadi kesalahan. Tidak ada yang berubah. Coba lagi."),
+    };
+
+    private static string Names(Error error) => string.Join(", ", error.Names ?? []);
+}

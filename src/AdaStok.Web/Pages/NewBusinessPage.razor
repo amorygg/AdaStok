@@ -1,0 +1,36 @@
+<Front Title="@L("Create a business", "Buat usaha")">
+    <Problem Error="Error" />
+    <form method="post" action="/businesses/new">
+        <AntiforgeryToken />
+        <input type="hidden" name="formKey" value="@Form.FormKey" />
+        <Field Name="Name" Label="@L("Business name", "Nama usaha")" Value="@Form.Name" Error="Error" maxlength="100" autocomplete="organization" required />
+        <fieldset id="Template">
+            <legend>@L("What do you run?", "Usaha apa yang Anda jalankan?")</legend>
+            <p class="hint">@L("This sets the starting features. You can change them later.", "Ini menentukan fitur awal. Anda bisa mengubahnya nanti.")</p>
+            @foreach (var template in BusinessTemplate.All)
+            {
+                <label class="choice">
+                    <input type="radio" name="template" value="@template.Key" checked="@(Form.Template == template.Key)" required />
+                    <span><strong>@Template(template.Key)</strong> @TemplateDuty(template.Key)</span>
+                </label>
+            }
+        </fieldset>
+        <fieldset>
+            <legend>@L("First site", "Lokasi pertama")</legend>
+            <Field Name="SiteName" Label="@L("Site name", "Nama lokasi")" Value="@Form.SiteName" Error="Error" maxlength="100" placeholder="@L("Main shop", "Toko utama")" required />
+            <Field Name="SiteCode" Label="@L("Short code", "Kode singkat")" Hint="@L("Staff see this on every screen, like the label on a storage bin.", "Petugas melihat kode ini di setiap layar, seperti label pada kotak penyimpanan.")" Value="@Form.SiteCode" Error="Error" maxlength="12" placeholder="JKT" autocapitalize="characters" required />
+        </fieldset>
+        <fieldset>
+            <legend>@L("Reporting", "Pelaporan")</legend>
+            <Choice Name="Currency" Label="@L("Currency", "Mata uang")" Options="BusinessSettings.Currencies" Value="@Form.Currency" Show="c => c" />
+            <Choice Name="TimeZone" Label="@L("Time zone", "Zona waktu")" Options="BusinessSettings.TimeZones" Value="@Form.TimeZone" Show="Zone" />
+            <Choice Name="Locale" Label="@L("Number and date format", "Format angka dan tanggal")" Options="BusinessSettings.Locales" Value="@Form.Locale" Show="SettingValue" />
+        </fieldset>
+        <button class="primary">@L("Create business", "Buat usaha")</button>
+    </form>
+</Front>
+
+@code {
+    [Parameter] public NewBusiness Form { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+}

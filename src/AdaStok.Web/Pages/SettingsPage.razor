@@ -1,0 +1,65 @@
+<Frame Shell="Shell" Title="@L("Settings", "Pengaturan")">
+    <Done Code="@Done" />
+    <Problem Error="Error" Title="@L("Not published", "Belum diterbitkan")" />
+    <p>@L($"Revision {View.Revision}, started from the template:", $"Revisi {View.Revision}, dimulai dari templat:") <strong>@Template(View.Current.Template)</strong>. @L("You see every change before it is published.", "Anda melihat setiap perubahan sebelum diterbitkan.")</p>
+    <form method="post" action="/b/@Shell.TenantId/settings/preview">
+        <AntiforgeryToken />
+        <input type="hidden" name="BaseRevision" value="@View.Revision" />
+        <fieldset id="EnabledModules">
+            <legend>@L("Features this business uses", "Fitur yang dipakai usaha ini")</legend>
+            <p class="hint">@L("Stock features are still being built. Your choices are saved now and apply when each one is ready.", "Fitur stok masih dibangun. Pilihan Anda tersimpan sekarang dan berlaku saat fiturnya siap.")</p>
+            <div class="checks">
+                @foreach (var module in Modules.All)
+                {
+                    <label class="choice">
+                        <input type="checkbox" name="Module" value="@module" checked="@Draft.Has(module)" />
+                        <span>@Module(module)</span>
+                    </label>
+                }
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend>@L("Corrections", "Koreksi")</legend>
+            <label class="choice">
+                <input type="checkbox" name="SeparateReviewer" value="on" checked="@Draft.SeparateReviewer" />
+                <span><strong>@Setting(nameof(BusinessSettings.SeparateReviewer))</strong> @L("The person who counted cannot approve the difference. Needs two people who can approve.", "Orang yang menghitung tidak bisa menyetujui selisihnya. Perlu dua orang yang bisa menyetujui.")</span>
+            </label>
+        </fieldset>
+        <fieldset>
+            <legend>@L("Reporting", "Pelaporan")</legend>
+            <Choice Name="Currency" Label="@L("Currency", "Mata uang")" Options="BusinessSettings.Currencies" Value="@Draft.Currency" Show="c => c" />
+            <Choice Name="TimeZone" Label="@L("Time zone", "Zona waktu")" Options="BusinessSettings.TimeZones" Value="@Draft.TimeZone" Show="Zone" />
+            <Choice Name="Locale" Label="@L("Number and date format", "Format angka dan tanggal")" Options="BusinessSettings.Locales" Value="@Draft.Locale" Show="SettingValue" />
+        </fieldset>
+        <button class="primary">@L("Review changes", "Tinjau perubahan")</button>
+    </form>
+    <h2>@L("Earlier revisions", "Revisi sebelumnya")</h2>
+    <ul class="rows">
+        @foreach (var revision in View.History)
+        {
+            <li>
+                <span class="bin code">r@(revision.Revision)</span>
+                <div class="grow">
+                    <strong>@revision.Actor</strong>
+                    <p class="hint">@At(revision.EffectiveAt, Shell.TimeZone) @(revision.RestoredFrom is { } from ? L($"· Restored from revision {from}", $"· Dipulihkan dari revisi {from}") : "")</p>
+                </div>
+                @if (revision.Revision == View.Revision)
+                {
+                    <span class="state">@L("In use", "Dipakai")</span>
+                }
+                else
+                {
+                    <a class="button secondary" href="/b/@Shell.TenantId/settings/restore/@revision.Revision" aria-label="@L($"Restore revision {revision.Revision}", $"Pulihkan revisi {revision.Revision}")">@L("Restore", "Pulihkan")</a>
+                }
+            </li>
+        }
+    </ul>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public SettingsView View { get; set; } = null!;
+    [Parameter] public BusinessSettings Draft { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public string? Done { get; set; }
+}

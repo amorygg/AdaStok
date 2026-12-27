@@ -1,0 +1,64 @@
+@using QRCoder
+<Front Title="@L("Two-step sign-in", "Masuk dua langkah")">
+    <Problem Error="Error" />
+    @if (!Enabled)
+    {
+        <p>@L("Owners need this before they can open a business. A stolen password alone will not open it.", "Pemilik memerlukan ini sebelum membuka usaha. Kata sandi yang dicuri saja tidak cukup untuk masuk.")</p>
+        <ol class="steps">
+            <li>
+                <p>@L("Scan this code with an authenticator app on your phone.", "Pindai kode ini dengan aplikasi autentikator di ponsel Anda.")</p>
+                <div class="qr" role="img" aria-label="@L("QR code for the authenticator app", "Kode QR untuk aplikasi autentikator")">@((MarkupString)Qr())</div>
+                <p>@L("If you cannot scan it, type this key into the app:", "Jika tidak bisa memindai, ketik kunci ini di aplikasi:") <code>@Spaced(Key!)</code></p>
+            </li>
+            <li>
+                <form method="post" action="/account/two-step">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+                    <Field Name="Code" Label="@L("Enter the 6-digit code the app shows", "Masukkan kode 6 angka dari aplikasi")" Error="Error" inputmode="numeric" autocomplete="one-time-code" required />
+                    <button class="primary">@L("Turn on two-step sign-in", "Aktifkan masuk dua langkah")</button>
+                </form>
+            </li>
+        </ol>
+    }
+    else if (!PassedToday)
+    {
+        <p>@L("Two-step sign-in is on, but this session started without it. Sign out, then sign in with your code.", "Masuk dua langkah sudah aktif, tetapi sesi ini dimulai tanpanya. Keluar, lalu masuk dengan kode Anda.")</p>
+        <form method="post" action="/sign-out">
+            <AntiforgeryToken />
+            <button class="primary">@L("Sign out", "Keluar")</button>
+        </form>
+    }
+    else
+    {
+        <p>@L($"Two-step sign-in is on. Unused recovery codes: {CodesLeft}.", $"Masuk dua langkah aktif. Kode pemulihan yang belum dipakai: {CodesLeft}.")</p>
+        <form method="post">
+            <AntiforgeryToken />
+            <Field Name="Password" Label="@L("Your password", "Kata sandi Anda")" Type="password" Hint="@L("Needed for both changes below.", "Diperlukan untuk kedua perubahan di bawah.")" Error="Error" autocomplete="current-password" required />
+            <div class="actions">
+                <button class="secondary" formaction="/account/two-step/recovery-codes">@L("Make new recovery codes", "Buat kode pemulihan baru")</button>
+                <button class="secondary" formaction="/account/two-step/replace">@L("Set up a different phone", "Siapkan ponsel lain")</button>
+            </div>
+            <p class="hint">@L("New codes replace the old ones. Setting up a different phone turns two-step sign-in off until you enter a code from it.", "Kode baru menggantikan yang lama. Menyiapkan ponsel lain mematikan masuk dua langkah sampai Anda memasukkan kode dari ponsel itu.")</p>
+        </form>
+    }
+    <p><a href="/account">@L("Back to your account", "Kembali ke akun")</a></p>
+</Front>
+
+@code {
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public bool PassedToday { get; set; }
+    [Parameter] public string? Key { get; set; }
+    [Parameter] public int CodesLeft { get; set; }
+    [Parameter] public string ReturnUrl { get; set; } = "/";
+    [Parameter] public Error? Error { get; set; }
+
+    private string Qr()
+    {
+        using var data = QRCodeGenerator.GenerateQrCode($"otpauth://totp/AdaStok:{Uri.EscapeDataString(Email!)}?secret={Key}&issuer=AdaStok&digits=6", QRCodeGenerator.ECCLevel.M);
+        using var code = new SvgQRCode(data);
+        return code.GetGraphic(4);
+    }
+
+    private static string Spaced(string key) => string.Join(' ', key.ToLowerInvariant().Chunk(4).Select(c => new string(c)));
+}

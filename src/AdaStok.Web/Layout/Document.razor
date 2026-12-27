@@ -1,0 +1,26 @@
+@using AdaStok.Web.Endpoints
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Http
+@using static AdaStok.Web.Lang
+@inherits LayoutComponentBase
+<!DOCTYPE html>
+<html lang="@Current" data-theme="@Theme">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="stylesheet" href="/app.css" />
+    <HeadOutlet />
+</head>
+<body>
+    <a class="skip" href="#content">@L("Skip to content", "Langsung ke isi")</a>
+    @Body
+</body>
+</html>
+
+@code {
+    [CascadingParameter] public HttpContext Http { get; set; } = null!;
+
+    private string Theme => Http.Request.Cookies[Accounts.ThemeCookie] is "light" or "dark" ? Http.Request.Cookies[Accounts.ThemeCookie]! : "system";
+}

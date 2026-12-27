@@ -1,0 +1,80 @@
+<Frame Shell="Shell" Site="View.Site" Title="@L("Today", "Hari ini")">
+    @if (Shell.Sites.Count > 1)
+    {
+        <form class="inline" method="get">
+            <div class="field">
+                <label for="site">@L("Working at", "Bekerja di")</label>
+                <select id="site" name="site">
+                    @foreach (var site in Shell.Sites)
+                    {
+                        <option value="@site.Id" selected="@(site.Id == View.Site?.Id)">@site.Code · @site.Name</option>
+                    }
+                </select>
+            </div>
+            <button class="secondary">@L("Show this site", "Tampilkan lokasi ini")</button>
+        </form>
+    }
+
+    @if (View.Roles.Count == 0)
+    {
+        <section class="tray">
+            <h2>@L("You have no role here right now", "Anda belum punya peran di sini")</h2>
+            <p>@L("These people can give you one:", "Orang yang bisa memberi Anda peran:") <strong>@string.Join(", ", View.Managers)</strong></p>
+        </section>
+    }
+    else if (Next is not null)
+    {
+        <section class="tray">
+            <h2>@Text(Next.Key).Title</h2>
+            <p>@Text(Next.Key).Why</p>
+            <p><a class="button primary" href="/b/@Shell.TenantId/@Text(Next.Key).Path">@Text(Next.Key).Action</a></p>
+        </section>
+    }
+    else
+    {
+        <section class="tray">
+            <h2>@L("Nothing needs your attention", "Tidak ada yang perlu ditangani")</h2>
+            <p>@L("Stock work is not available yet. Receipts, counts and low stock will appear on this page when those features are added.", "Tugas stok belum tersedia. Penerimaan, hitungan, dan stok menipis akan muncul di halaman ini saat fiturnya ditambahkan.")</p>
+        </section>
+    }
+
+    @if (View.Setup.Any(t => !t.Done))
+    {
+        <h2>@L("Setup", "Persiapan")</h2>
+        <ul class="tasks">
+            @foreach (var task in View.Setup)
+            {
+                <li>
+                    <a href="/b/@Shell.TenantId/@Text(task.Key).Path">@Text(task.Key).Title</a>
+                    <span class="state">@(task.Done ? L("Done", "Selesai") : task.Optional ? L("Optional", "Opsional") : L("To do", "Belum"))</span>
+                </li>
+            }
+        </ul>
+    }
+    @if (View.Roles.Count > 0)
+    {
+        <h2>@L("Your role", "Peran Anda")</h2>
+        <dl class="facts">
+            @foreach (var role in View.Roles)
+            {
+                <div><dt>@Role(role)</dt><dd>@RoleDuty(role)</dd></div>
+            }
+        </dl>
+    }
+    <p class="hint">@L("Checked", "Diperiksa") @At(View.RefreshedAt, Shell.TimeZone). <a href="">@L("Check again", "Periksa lagi")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public Today View { get; set; } = null!;
+
+    private SetupTask? Next => View.Setup.FirstOrDefault(t => !t.Done && !t.Optional);
+
+    private static (string Title, string Why, string Action, string Path) Text(string key) => key switch
+    {
+        "review_settings" => (L("Check the settings", "Periksa pengaturan"), L("The template chose the starting features. Turn off what your shop does not use.", "Templat sudah memilih fitur awal. Matikan yang tidak dipakai toko Anda."), L("Open settings", "Buka pengaturan"), "settings"),
+        "invite_staff" => (L("Invite your staff", "Undang petugas Anda"), L("Each person signs in with their own account, so every change shows who made it.", "Setiap orang masuk dengan akunnya sendiri, jadi setiap perubahan menunjukkan pelakunya."), L("Invite a person", "Undang orang"), "people"),
+        "second_site" => (L("Add your second site", "Tambah lokasi kedua"), L("Transfers need a place to send from and a place to receive.", "Pemindahan barang memerlukan lokasi asal dan lokasi tujuan."), L("Add a site", "Tambah lokasi"), "sites"),
+        _ => (L("Require a second person for corrections", "Wajibkan orang kedua untuk koreksi"), L("Invite another owner or a branch manager first. Then turn on approval in settings.", "Undang pemilik lain atau kepala cabang dulu. Lalu aktifkan persetujuan di pengaturan."), L("Open settings", "Buka pengaturan"), "settings"),
+    };
+}

@@ -1,0 +1,112 @@
+<Frame Shell="Shell" Title="@L("People", "Orang")">
+    <Done Code="@Done" />
+    <Problem Error="Error" />
+    @if (Link is not null)
+    {
+        <section class="tray" role="status">
+            <h2>@L("Invitation ready", "Undangan siap")</h2>
+            <p>@L($"We emailed this link to {InvitedEmail}. You can also send it yourself. It works for 7 days, for that address only, and is not shown again.", $"Kami mengirim tautan ini ke {InvitedEmail}. Anda juga bisa mengirimnya sendiri. Tautan berlaku 7 hari, hanya untuk alamat itu, dan tidak ditampilkan lagi.")</p>
+            <div class="field">
+                <label for="link">@L("Invitation link", "Tautan undangan")</label>
+                <input id="link" type="text" readonly value="@Link" />
+            </div>
+        </section>
+    }
+    <ul class="rows people">
+        @foreach (var (person, index) in View.People.Select((p, i) => (p, i)))
+        {
+            <li>
+                <div class="grow">
+                    <strong>@person.Name</strong> @if (!person.Active) { <span class="state">@L("Suspended", "Dinonaktifkan")</span> }
+                    <p class="hint">@person.Email</p>
+                    @if (person.Assignments.Count == 0)
+                    {
+                        <p>@L("No role", "Tanpa peran")</p>
+                    }
+                    else
+                    {
+                        <ul class="roles">
+                            @foreach (var assignment in person.Assignments)
+                            {
+                                <li>
+                                    <span class="bin code">@(assignment.Site?.Code ?? L("All", "Semua"))</span>
+                                    @Lang.Role(assignment.RoleKey)
+                                    @if (assignment.Site is { Active: false }) { <span class="state">@L("Site closed", "Lokasi tutup")</span> }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+                <details>
+                    <summary>@L("Change access", "Ubah akses")<span class="unseen"> @person.Name</span></summary>
+                    @foreach (var assignment in person.Assignments)
+                    {
+                        <form method="post" action="/b/@Shell.TenantId/people/roles/@assignment.Id/end">
+                            <AntiforgeryToken />
+                            <button class="secondary">@L("Remove", "Cabut") @Lang.Role(assignment.RoleKey) · @(assignment.Site?.Code ?? L("all sites", "semua lokasi"))</button>
+                        </form>
+                    }
+                    <form method="post" action="/b/@Shell.TenantId/people/@person.Id/roles">
+                        <AntiforgeryToken />
+                        <RoleTarget View="View" Suffix="@($"-{index}")" />
+                        <button class="secondary">@L("Add this role", "Tambah peran ini")</button>
+                    </form>
+                    <form method="post" action="/b/@Shell.TenantId/people/@person.Id/@(person.Active ? "suspend" : "restore")">
+                        <AntiforgeryToken />
+                        <button class="@(person.Active ? "danger" : "secondary")">@(person.Active ? L($"Suspend {person.Name}", $"Nonaktifkan {person.Name}") : L($"Restore {person.Name}", $"Aktifkan kembali {person.Name}"))</button>
+                    </form>
+                </details>
+            </li>
+        }
+    </ul>
+
+    <h2 id="invite">@L("Invite a person", "Undang orang")</h2>
+    <form method="post" action="/b/@Shell.TenantId/people/invite">
+        <AntiforgeryToken />
+        <Field Name="Email" Label="@L("Their email", "Email orang itu")" Type="email" Value="@Email" Error="Error" autocomplete="off" required />
+        <RoleTarget View="View" Role="@Role" Site="@Site" Error="Error" />
+        <button class="primary">@L("Create invitation", "Buat undangan")</button>
+    </form>
+    <details class="legend">
+        <summary>@L("What each role can do", "Yang bisa dilakukan setiap peran")</summary>
+        <dl class="facts">
+            @foreach (var role in View.Roles)
+            {
+                <div><dt>@Lang.Role(role.Key)</dt><dd>@RoleDuty(role.Key) @(role.WholeBusinessOnly ? L("Always covers all sites.", "Selalu berlaku di semua lokasi.") : "")</dd></div>
+            }
+        </dl>
+    </details>
+
+    @if (View.Invitations.Count > 0)
+    {
+        <h2>@L("Waiting to join", "Menunggu bergabung")</h2>
+        <ul class="rows">
+            @foreach (var invitation in View.Invitations)
+            {
+                <li>
+                    <span class="bin code">@(invitation.Site?.Code ?? L("All", "Semua"))</span>
+                    <div class="grow">
+                        <strong>@invitation.Email</strong>
+                        <p class="hint">@Lang.Role(invitation.RoleKey) · @(invitation.Expired ? L("Expired", "Kedaluwarsa") : L("Valid until", "Berlaku sampai")) @At(invitation.ExpiresAt, Shell.TimeZone)</p>
+                    </div>
+                    <form method="post" action="/b/@Shell.TenantId/people/invitations/@invitation.Id/withdraw">
+                        <AntiforgeryToken />
+                        <button class="secondary" aria-label="@L($"Withdraw the invitation for {invitation.Email}", $"Batalkan undangan untuk {invitation.Email}")">@L("Withdraw", "Batalkan")</button>
+                    </form>
+                </li>
+            }
+        </ul>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public PeopleView View { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public string? Role { get; set; }
+    [Parameter] public string? Site { get; set; }
+    [Parameter] public string? Link { get; set; }
+    [Parameter] public string? InvitedEmail { get; set; }
+    [Parameter] public string? Done { get; set; }
+}

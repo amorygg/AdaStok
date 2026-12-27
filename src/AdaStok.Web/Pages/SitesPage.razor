@@ -1,0 +1,35 @@
+<Frame Shell="Shell" Title="@L("Sites", "Lokasi")">
+    <Done Code="@Done" />
+    <Problem Error="Error" />
+    <ul class="rows">
+        @foreach (var site in View.Sites)
+        {
+            <li>
+                <span class="bin code">@site.Code</span>
+                <span class="grow"><strong>@site.Name</strong> @if (!site.Active) { <span class="state">@L("Closed", "Tutup")</span> }</span>
+                <form method="post" action="/b/@Shell.TenantId/sites/@site.Id/@(site.Active ? "close" : "reopen")">
+                    <AntiforgeryToken />
+                    <button class="secondary" aria-label="@(site.Active ? L($"Close {site.Name}", $"Tutup {site.Name}") : L($"Reopen {site.Name}", $"Buka kembali {site.Name}"))">@(site.Active ? L("Close", "Tutup") : L("Reopen", "Buka kembali"))</button>
+                </form>
+            </li>
+        }
+    </ul>
+    <h2>@L("Add a site", "Tambah lokasi")</h2>
+    <form method="post" action="/b/@Shell.TenantId/sites">
+        <AntiforgeryToken />
+        <div class="pair">
+            <Field Name="Code" Label="@L("Short code", "Kode singkat")" Value="@Code" Error="Error" maxlength="12" autocapitalize="characters" required />
+            <Field Name="Name" Label="@L("Site name", "Nama lokasi")" Value="@Name" Error="Error" maxlength="100" required />
+        </div>
+        <button class="primary">@L("Add site", "Tambah lokasi")</button>
+    </form>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public SitesView View { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public string? Code { get; set; }
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public string? Done { get; set; }
+}

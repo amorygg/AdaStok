@@ -1,0 +1,34 @@
+@* Role and site pickers. "All sites" is a choice the person makes, never what an empty field means. *@
+<div class="pair">
+    <div class="field">
+        <label for="@Id("Role")">@L("Role", "Peran")</label>
+        <select id="@Id("Role")" name="Role" required aria-invalid="@(Error?.Field == "Role" ? "true" : null)">
+            <option value="">@L("Choose a role", "Pilih peran")</option>
+            @foreach (var role in View.Roles)
+            {
+                <option value="@role.Id" selected="@(role.Id.ToString() == Role)">@Lang.Role(role.Key)</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label for="@Id("Site")">@L("Site", "Lokasi")</label>
+        <select id="@Id("Site")" name="Site" required aria-invalid="@(Error?.Field == "Site" ? "true" : null)">
+            <option value="">@L("Choose a site", "Pilih lokasi")</option>
+            <option value="all" selected="@(Site == "all")">@L("All sites", "Semua lokasi")</option>
+            @foreach (var site in View.Sites)
+            {
+                <option value="@site.Id" selected="@(site.Id.ToString() == Site)">@site.Code · @site.Name</option>
+            }
+        </select>
+    </div>
+</div>
+
+@code {
+    [Parameter] public PeopleView View { get; set; } = null!;
+    [Parameter] public string? Suffix { get; set; }
+    [Parameter] public string? Role { get; set; }
+    [Parameter] public string? Site { get; set; }
+    [Parameter] public Error? Error { get; set; }
+
+    private string Id(string name) => name + Suffix;
+}

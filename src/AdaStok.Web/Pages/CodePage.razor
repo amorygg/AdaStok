@@ -1,0 +1,33 @@
+<Front Title="@(Recovery ? L("Enter a recovery code", "Masukkan kode pemulihan") : L("Enter your 6-digit code", "Masukkan kode 6 angka"))">
+    <Problem Error="Error" Title="@L("Not signed in", "Belum masuk")" />
+    <form method="post" action="/sign-in/code">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <input type="hidden" name="recovery" value="@(Recovery ? "true" : "false")" />
+        @if (Recovery)
+        {
+            <Field Name="Code" Label="@L("Recovery code", "Kode pemulihan")" Hint="@L("Each saved code works once.", "Setiap kode yang Anda simpan berlaku sekali.")" Error="Error" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+        }
+        else
+        {
+            <Field Name="Code" Label="@L("Code", "Kode")" Hint="@L("Open your authenticator app and find AdaStok.", "Buka aplikasi autentikator dan cari AdaStok.")" Error="Error" inputmode="numeric" autocomplete="one-time-code" required />
+        }
+        <button class="primary">@L("Sign in", "Masuk")</button>
+    </form>
+    <p>
+        @if (Recovery)
+        {
+            <a href="/sign-in/code?returnUrl=@Uri.EscapeDataString(ReturnUrl)">@L("Use the authenticator app", "Gunakan aplikasi autentikator")</a>
+        }
+        else
+        {
+            <a href="/sign-in/code?recovery=true&returnUrl=@Uri.EscapeDataString(ReturnUrl)">@L("I do not have my phone. Use a recovery code", "Saya tidak membawa ponsel. Gunakan kode pemulihan")</a>
+        }
+    </p>
+</Front>
+
+@code {
+    [Parameter] public string ReturnUrl { get; set; } = "/";
+    [Parameter] public bool Recovery { get; set; }
+    [Parameter] public Error? Error { get; set; }
+}

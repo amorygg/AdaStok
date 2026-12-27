@@ -9,7 +9,8 @@ namespace AdaStok.Infrastructure.Tenancy;
 
 public sealed record NewBusiness(Guid FormKey, string Name, string Template, string Currency, string TimeZone, string Locale, string SiteCode, string SiteName);
 
-public sealed record SetupTask(string Key, bool Done);
+/// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
+public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
 public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
 
@@ -83,12 +84,13 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
             var setup = new List<SetupTask>();
             if (scope.Grants.Any(g => g.RoleKey == Roles.Owner))
             {
-                setup.Add(new("review_settings", scope.Settings.Revision > 1));
-                setup.Add(new("invite_staff", everyone.Select(g => g.MemberId).Distinct().Count() > 1));
+                var needsReviewer = BusinessTemplate.Find(scope.Settings.Template) is { SuggestSeparateReviewer: true };
+                setup.Add(new("invite_staff", everyone.Select(g => g.MemberId).Distinct().Count() > 1, Optional: !needsReviewer));
                 if (scope.Settings.Modules.Contains(Modules.Transfers))
                     setup.Add(new("second_site", sites.Count > 1));
-                if (BusinessTemplate.Find(scope.Settings.Template) is { SuggestSeparateReviewer: true })
+                if (needsReviewer)
                     setup.Add(new("separate_reviewer", scope.Settings.SeparateReviewer));
+                setup.Add(new("review_settings", scope.Settings.Revision > 1, Optional: true));
             }
             var managers = everyone.Where(g => g.Permissions.Contains(Permissions.ManageMembers)).Select(g => g.MemberName).Distinct().Order().ToList();
             return new Today([.. scope.Grants.Select(g => g.RoleKey).Distinct()], setup, site, managers, scope.Now);

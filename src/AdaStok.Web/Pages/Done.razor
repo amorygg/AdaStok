@@ -1,0 +1,23 @@
+@if (Text is not null)
+{
+    <p class="done" role="status">@Text</p>
+}
+
+@code {
+    [Parameter] public string? Code { get; set; }
+
+    private string? Text => Code switch
+    {
+        "added" => L("Site added.", "Lokasi ditambahkan."),
+        "close" => L("Site closed. Roles limited to it no longer give access.", "Lokasi ditutup. Peran yang terbatas di sana tidak lagi memberi akses."),
+        "reopen" => L("Site reopened.", "Lokasi dibuka kembali."),
+        "withdrawn" => L("Invitation withdrawn. The link no longer works.", "Undangan dibatalkan. Tautannya tidak berlaku lagi."),
+        "suspend" => L("Person suspended. Their next action will be refused.", "Orang dinonaktifkan. Tindakan berikutnya akan ditolak."),
+        "restore" => L("Access restored.", "Akses diaktifkan kembali."),
+        "role_added" => L("Role added.", "Peran ditambahkan."),
+        "role_ended" => L("Role removed.", "Peran dicabut."),
+        "published" => L("Settings published.", "Pengaturan diterbitkan."),
+        "unchanged" => L("These settings are already in use. Nothing was published.", "Pengaturan ini sudah dipakai. Tidak ada yang diterbitkan."),
+        _ => null,
+    };
+}

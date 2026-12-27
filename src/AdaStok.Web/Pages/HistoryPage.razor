@@ -1,0 +1,45 @@
+<Frame Shell="Shell" Title="@L("History", "Riwayat")">
+    <p>@L("Every change to people, sites and settings. Entries cannot be edited or removed.", "Setiap perubahan pada orang, lokasi, dan pengaturan. Catatan tidak bisa diubah atau dihapus.")</p>
+    @if (View.Events.Count == 0)
+    {
+        <p>@L("There are no older entries.", "Tidak ada catatan yang lebih lama.")</p>
+    }
+    else
+    {
+        <table>
+            <thead><tr><th scope="col">@L("What changed", "Yang berubah")</th><th scope="col">@L("Who", "Siapa")</th><th scope="col">@L("When", "Kapan")</th></tr></thead>
+            <tbody>
+                @foreach (var entry in View.Events)
+                {
+                    <tr>
+                        <th scope="row">
+                            @AuditAction(entry.Action): @entry.Subject
+                            @foreach (var (key, value) in entry.Details)
+                            {
+                                <span class="hint">@AuditDetail(key, value)</span>
+                            }
+                        </th>
+                        <td data-label="@L("Who", "Siapa")">@entry.Actor</td>
+                        <td data-label="@L("When", "Kapan")">@At(entry.At, Shell.TimeZone)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    <p class="actions">
+        @if (Older)
+        {
+            <a class="button secondary" href="/b/@Shell.TenantId/history">@L("Newest entries", "Catatan terbaru")</a>
+        }
+        @if (View.NextBefore is { } before)
+        {
+            <a class="button secondary" href="/b/@Shell.TenantId/history?before=@before">@L("Older entries", "Catatan lebih lama")</a>
+        }
+    </p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public HistoryView View { get; set; } = null!;
+    [Parameter] public bool Older { get; set; }
+}

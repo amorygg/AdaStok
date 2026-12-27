@@ -1,0 +1,9 @@
+@inject IWebHostEnvironment Environment
+<Front Title="@L("Check your email", "Periksa email Anda")">
+    <p>@L("We sent a link to the address you entered. Open it to continue. If nothing arrives in a few minutes, check the spam folder and the spelling of the address.", "Kami mengirim tautan ke alamat yang Anda isi. Buka tautan itu untuk melanjutkan. Jika belum masuk dalam beberapa menit, periksa folder spam dan ejaan alamatnya.")</p>
+    @if (Environment.IsDevelopment())
+    {
+        <p class="note">@L("Development mode: no email is sent. The link is printed in the server window.", "Mode pengembangan: email tidak dikirim. Tautan tercetak di jendela server.")</p>
+    }
+    <p><a href="/sign-in">@L("Go to sign in", "Ke halaman masuk")</a></p>
+</Front>

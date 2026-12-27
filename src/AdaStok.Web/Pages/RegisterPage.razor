@@ -1,0 +1,19 @@
+<Front Title="@L("Create an account", "Buat akun")">
+    <Problem Error="Error" />
+    <form method="post" action="/register">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <Field Name="Name" Label="@L("Your name", "Nama Anda")" Hint="@L("Colleagues see this name beside your work.", "Rekan kerja melihat nama ini di samping pekerjaan Anda.")" Value="@Name" Error="Error" autocomplete="name" maxlength="100" required />
+        <Field Name="Email" Label="@L("Email", "Email")" Type="email" Value="@Email" Error="Error" autocomplete="username" required />
+        <Field Name="Password" Label="@L("Password", "Kata sandi")" Type="password" Hint="@L("At least 10 characters. A short sentence works well.", "Paling sedikit 10 karakter. Kalimat pendek boleh dipakai.")" Error="Error" autocomplete="new-password" minlength="10" required />
+        <button class="primary">@L("Create account", "Buat akun")</button>
+    </form>
+    <p><a href="/sign-in?returnUrl=@Uri.EscapeDataString(ReturnUrl)">@L("I already have an account", "Saya sudah punya akun")</a></p>
+</Front>
+
+@code {
+    [Parameter] public string ReturnUrl { get; set; } = "/";
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public Error? Error { get; set; }
+}

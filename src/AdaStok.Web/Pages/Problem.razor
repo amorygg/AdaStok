@@ -1,0 +1,22 @@
+@if (Error is not null)
+{
+    <div class="problem" id="problem" role="alert" tabindex="-1" autofocus>
+        <strong>@(Title ?? L("Not saved", "Belum tersimpan"))</strong>
+        <p>
+            @if (Error.Field is not null && LinkToField)
+            {
+                <a href="#@Error.Field">@Message(Error)</a>
+            }
+            else
+            {
+                @Message(Error)
+            }
+        </p>
+    </div>
+}
+
+@code {
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public bool LinkToField { get; set; } = true;
+}

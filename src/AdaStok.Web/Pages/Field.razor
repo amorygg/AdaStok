@@ -1,0 +1,25 @@
+<div class="field">
+    <label for="@Name">@Label</label>
+    @if (Hint is not null)
+    {
+        <p class="hint" id="@(Name)-hint">@Hint</p>
+    }
+    <input id="@Name" name="@Name" type="@Type" value="@Value" aria-invalid="@(Wrong ? "true" : null)" aria-describedby="@DescribedBy" @attributes="More" />
+    @if (Wrong)
+    {
+        <p class="wrong" id="@(Name)-error">@Message(Error!)</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string Type { get; set; } = "text";
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
+
+    private bool Wrong => Error?.Field == Name;
+    private string? DescribedBy => string.Join(' ', new[] { Hint is null ? null : $"{Name}-hint", Wrong ? $"{Name}-error" : null }.OfType<string>()) is { Length: > 0 } ids ? ids : null;
+}

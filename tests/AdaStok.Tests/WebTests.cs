@@ -1,0 +1,343 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AdaStok.Tests;
+
+public sealed class SignInTests(TestDatabase db)
+{
+    private readonly TestApp app = db.App;
+
+    [Fact]
+    public async Task An_owner_must_turn_on_two_step_sign_in_before_seeing_the_business()
+    {
+        var ani = await app.SignedUpAsync("Ani");
+        Assert.Equal("Choose a business", ani.Heading);
+        await ani.GoAsync("/businesses/new");
+        await ani.SubmitAsync("/businesses/new", ("Name", "Toko \"Ani\" <b>1</b>"), ("template", "retail"), ("SiteName", "Main shop"), ("SiteCode", "jkt"));
+        Assert.Equal("Two-step sign-in", ani.Heading);
+        Assert.DoesNotContain("Toko", ani.Text);
+
+        await ani.SubmitAsync("/account/two-step", ("Code", "000000"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, ani.Status);
+        Assert.Contains("That code is not correct", ani.Text);
+
+        await ani.TurnOnTwoStepAsync();
+        await ani.ClickAsync("I saved the codes. Continue");
+        Assert.Equal("Today", ani.Heading);
+        Assert.Equal("Toko \"Ani\" <b>1</b>", ani.Page.QuerySelector(".station strong")!.TextContent);
+        Assert.Contains("JKT · Main shop", ani.Text);
+        // A single shop can be run by its owner alone, so nothing here is left as unfinished work.
+        Assert.Contains("Nothing needs your attention", ani.Text);
+        Assert.Equal(["Optional", "Optional"], ani.Page.QuerySelectorAll(".tasks .state").Select(s => s.TextContent));
+    }
+
+    [Fact]
+    public async Task Signing_in_again_needs_the_code_and_a_recovery_code_works_once()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Kode");
+        await ani.GoAsync("/account/two-step");
+        await ani.SubmitAsync("/account/two-step/recovery-codes", ("Password", TestApp.Password));
+        var recovery = ani.Page.QuerySelector(".codes code")!.TextContent;
+
+        async Task<Browser> AtCodeStep()
+        {
+            var next = app.Open();
+            next.Email = ani.Email;
+            await next.GoAsync(business + "/today");
+            await next.SignInAsync();
+            Assert.Equal("Enter your 6-digit code", next.Heading);
+            return next;
+        }
+
+        var phone = await AtCodeStep();
+        await phone.GoAsync(business + "/today");
+        Assert.Equal("Sign in", phone.Heading);
+
+        foreach (var (attempt, works) in new[] { (1, true), (2, false) })
+        {
+            var lost = await AtCodeStep();
+            await lost.ClickAsync("I do not have my phone. Use a recovery code");
+            await lost.SubmitAsync("/sign-in/code", ("Code", recovery));
+            Assert.Equal(works ? "Today" : "Enter a recovery code", lost.Heading);
+        }
+    }
+
+    [Fact]
+    public async Task Unknown_unconfirmed_and_wrong_sign_ins_read_the_same_and_five_misses_lock_the_account()
+    {
+        var waiting = app.Open();
+        waiting.Email = $"waiting-{Guid.NewGuid():N}@example.test";
+        await waiting.GoAsync("/register");
+        await waiting.SubmitAsync("/register", ("Name", "Eko"), ("Email", waiting.Email), ("Password", TestApp.Password));
+        Assert.Equal("Check your email", waiting.Heading);
+        await waiting.SignInAsync();
+        var unconfirmed = waiting.Page.QuerySelector(".problem")!.TextContent;
+
+        var unknown = app.Open();
+        unknown.Email = $"nobody-{Guid.NewGuid():N}@example.test";
+        await unknown.SignInAsync();
+        Assert.Equal(unconfirmed, unknown.Page.QuerySelector(".problem")!.TextContent);
+
+        var citra = await app.SignedUpAsync("Citra");
+        var thief = app.Open();
+        thief.Email = citra.Email;
+        for (var i = 0; i < 5; i++) await thief.SignInAsync("a wrong password");
+        await thief.SignInAsync();
+        Assert.Contains("Too many attempts", thief.Text);
+    }
+
+    [Fact]
+    public async Task Registering_a_known_address_tells_only_its_inbox()
+    {
+        var citra = await app.SignedUpAsync("Citra");
+        var other = app.Open();
+        await other.GoAsync("/register");
+        await other.SubmitAsync("/register", ("Name", "Someone"), ("Email", citra.Email), ("Password", "another long password"));
+        Assert.Equal("Check your email", other.Heading);
+        Assert.Equal("You already have an AdaStok account", app.Mail.LastFor(citra.Email).Subject);
+    }
+
+    [Fact]
+    public async Task A_password_reset_ends_sessions_that_are_already_open()
+    {
+        var citra = await app.SignedUpAsync("Citra");
+        var elsewhere = app.Open();
+        await elsewhere.GoAsync("/forgot-password");
+        await elsewhere.SubmitAsync("/forgot-password", ("Email", citra.Email));
+        var link = app.Mail.LinkFor(citra.Email);
+        await elsewhere.GoAsync(link);
+        await elsewhere.SubmitAsync("/reset-password", ("Password", "short"));
+        Assert.Contains("at least 10 characters", elsewhere.Text);
+        await elsewhere.SubmitAsync("/reset-password", ("Password", "kata sandi yang baru"));
+        Assert.Equal("Sign in", elsewhere.Heading);
+
+        await citra.GoAsync("/businesses");
+        Assert.Equal("Sign in", citra.Heading);
+        await citra.SignInAsync("kata sandi yang baru");
+        Assert.Equal("Choose a business", citra.Heading);
+
+        await elsewhere.GoAsync(link);
+        await elsewhere.SubmitAsync("/reset-password", ("Password", "kata sandi ketiga"));
+        Assert.Contains("expired or was already used", elsewhere.Text);
+    }
+
+    [Theory]
+    [InlineData("//evil.example")]
+    [InlineData("/\\evil.example")]
+    [InlineData("https://evil.example")]
+    [InlineData("javascript:alert(1)")]
+    public async Task Sign_in_never_redirects_to_another_site(string target)
+    {
+        var citra = await app.SignedUpAsync("Citra");
+        await citra.SubmitAsync("/sign-out");
+        await citra.GoAsync("/sign-in?returnUrl=" + Uri.EscapeDataString(target));
+        await citra.SignInAsync();
+        Assert.Equal("localhost", citra.Response.RequestMessage!.RequestUri!.Host);
+        Assert.Equal("Choose a business", citra.Heading);
+    }
+}
+
+public sealed class WorkspaceTests(TestDatabase db)
+{
+    private readonly TestApp app = db.App;
+
+    [Fact]
+    public async Task Switching_business_shows_nothing_from_the_other_one()
+    {
+        var (ani, first) = await app.OwnerAsync("Ani", "Toko Melati");
+        await ani.GoAsync("/businesses/new");
+        await ani.SubmitAsync("/businesses/new", ("Name", "Gudang Kenanga"), ("template", "wholesale"), ("SiteName", "Gudang utama"), ("SiteCode", "GDG"));
+        var second = ani.Path[..^"/today".Length];
+
+        await ani.GoAsync("/businesses");
+        Assert.Equal(["Gudang Kenanga", "Toko Melati"], ani.Page.QuerySelectorAll(".shelf strong").Select(e => e.TextContent));
+        foreach (var page in new[] { "/today", "/people", "/sites", "/settings", "/history" })
+        {
+            await ani.GoAsync(first + page);
+            Assert.Equal(HttpStatusCode.OK, ani.Status);
+            Assert.DoesNotContain("Kenanga", ani.Page.DocumentElement.OuterHtml);
+            Assert.Equal("no-store", ani.Response.Headers.CacheControl!.ToString());
+            await ani.GoAsync(second + page);
+            Assert.DoesNotContain("Melati", ani.Page.DocumentElement.OuterHtml);
+        }
+    }
+
+    [Fact]
+    public async Task Staff_join_by_invitation_see_only_their_work_and_lose_an_open_tab_when_suspended()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Undangan");
+        var citra = await app.SignedUpAsync("Citra");
+        await ani.GoAsync(business + "/people");
+        var clerk = ani.Page.QuerySelectorAll("#Role option").Single(o => o.TextContent == "Stock clerk").GetAttribute("value")!;
+
+        await ani.SubmitAsync(business + "/people/invite", ("Email", citra.Email), ("Role", clerk));
+        Assert.Contains("Choose a site, or choose all sites.", ani.Text);
+        Assert.Equal(citra.Email, ani.Page.QuerySelector("#Email")!.GetAttribute("value"));
+
+        await ani.SubmitAsync(business + "/people/invite", ("Email", citra.Email), ("Role", clerk), ("Site", "all"));
+        var link = new Uri(ani.Page.QuerySelector("#link")!.GetAttribute("value")!).PathAndQuery;
+        Assert.Equal(link, app.Mail.LinkFor(citra.Email));
+
+        await citra.GoAsync(link);
+        await citra.SubmitAsync(link);
+        Assert.Equal(business + "/today", citra.Path);
+        Assert.Equal(["Today"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
+        Assert.Contains("Stock work is not available yet", citra.Text);
+
+        await citra.GoAsync(business + "/people");
+        Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
+        Assert.Contains("These people can change your role: Ani", citra.Text);
+
+        await citra.GoAsync(business + "/today");
+        await ani.GoAsync(business + "/people");
+        await ani.SubmitAsync(ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action")!).Single(a => a.EndsWith("/suspend") && ani.Page.QuerySelector($"form[action='{a}']")!.TextContent.Contains("Citra")));
+        Assert.Contains("Person suspended", ani.Text);
+        await citra.GoAsync(business + "/today");
+        Assert.Equal(HttpStatusCode.NotFound, citra.Status);
+        Assert.DoesNotContain("Toko Undangan", citra.Text);
+    }
+
+    [Fact]
+    public async Task Locking_a_station_ends_the_session_and_hides_the_person()
+    {
+        var (ani, business) = await app.OwnerAsync("Anindita", "Toko Kunci");
+        await ani.SubmitAsync("/lock");
+        Assert.Equal("Station locked", ani.Heading);
+        Assert.Contains("Toko Kunci", ani.Text);
+        Assert.Contains("Main shop", ani.Text);
+        Assert.DoesNotContain("Anindita", ani.Page.DocumentElement.OuterHtml);
+        Assert.DoesNotContain(ani.Email, ani.Page.DocumentElement.OuterHtml);
+
+        await ani.GoAsync(business + "/people");
+        Assert.Equal("Station locked", ani.Heading);
+        await ani.SubmitAsync("/station/clear");
+        Assert.Equal("Sign in", ani.Heading);
+        Assert.DoesNotContain("Toko Kunci", ani.Text);
+    }
+
+    [Fact]
+    public async Task Settings_are_reviewed_then_published_and_a_stale_review_is_refused()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Aturan");
+        await ani.GoAsync(business + "/settings");
+        await ani.SubmitAsync(business + "/settings/preview", ("TimeZone", "Asia/Makassar"));
+        Assert.Equal("Review changes", ani.Heading);
+        Assert.Contains("Jakarta (WIB)", ani.Text);
+        var review = ani.Page.QuerySelector($"form[action='{business}/settings/publish']")!.QuerySelectorAll("input")
+            .Select(i => new KeyValuePair<string, string>(i.GetAttribute("name")!, i.GetAttribute("value") ?? "")).ToList();
+        await ani.SubmitAsync(business + "/settings/publish");
+        Assert.Contains("Settings published.", ani.Text);
+        Assert.Contains("Revision 2", ani.Text);
+        Assert.Contains("WITA", ani.Text);
+
+        await ani.PostAsync(business + "/settings/publish", review);
+        Assert.Equal(HttpStatusCode.Conflict, ani.Status);
+        Assert.Contains("Someone published other settings", ani.Text);
+
+        await ani.GoAsync(business + "/settings/restore/1");
+        await ani.SubmitAsync(business + "/settings/publish");
+        Assert.Contains("Restored from revision 1", ani.Text);
+
+        await ani.GoAsync(business + "/history");
+        Assert.Contains("Published settings: r3", ani.Text);
+        Assert.Contains("Time zone: Makassar (WITA) to Jakarta (WIB)", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_refused_change_keeps_what_was_typed_and_says_how_to_fix_it()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Salah");
+        await ani.GoAsync(business + "/sites");
+        await ani.SubmitAsync(business + "/sites", ("Code", "JKT"), ("Name", "Cabang dua"));
+        Assert.Equal(HttpStatusCode.Conflict, ani.Status);
+        Assert.Equal("#Code", ani.Page.QuerySelector(".problem a")!.GetAttribute("href"));
+        Assert.Equal("true", ani.Page.QuerySelector("#Code")!.GetAttribute("aria-invalid"));
+        Assert.Equal("Cabang dua", ani.Page.QuerySelector("#Name")!.GetAttribute("value"));
+
+        var close = ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action")!).Single(a => a.EndsWith("/close"));
+        await ani.SubmitAsync(close);
+        Assert.Contains("This is the only open site", ani.Text);
+    }
+
+    [Fact]
+    public async Task The_language_follows_the_person_across_devices()
+    {
+        var browser = await app.SignedUpAsync("Dewi", "id");
+        Assert.Equal(("id", "Pilih usaha"), (browser.Page.DocumentElement.GetAttribute("lang"), browser.Heading));
+        await browser.SubmitAsync("/preferences", ("language", "en"));
+        Assert.Equal(("en", "Choose a business"), (browser.Page.DocumentElement.GetAttribute("lang"), browser.Heading));
+
+        var phone = app.Open("id");
+        phone.Email = browser.Email;
+        await phone.SignInAsync();
+        Assert.Equal("Choose a business", phone.Heading);
+    }
+}
+
+public sealed class SurfaceTests(TestDatabase db)
+{
+    private readonly TestApp app = db.App;
+
+    [Fact]
+    public async Task Every_post_needs_the_form_token()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Token");
+        var routes = app.Services.GetServices<EndpointDataSource>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .Select(e => "/" + e.RoutePattern.RawText!.Trim('/')).Distinct().ToList();
+        Assert.True(routes.Count >= 20, $"Found {routes.Count} post routes");
+
+        foreach (var route in routes)
+        {
+            var path = Regex.Replace(route.Replace("{tenant:guid}", business[3..]).Replace("{change:regex(^(close|reopen)$)}", "close").Replace("{change:regex(^(suspend|restore)$)}", "suspend"),
+                @"\{\w+:guid\}", Guid.NewGuid().ToString()).Replace("{token}", "x.y");
+            await ani.PostAsync(path, [new("Name", "x"), new("formKey", Guid.NewGuid().ToString()), new("tenant", business[3..])]);
+            Assert.True(ani.Status == HttpStatusCode.BadRequest, $"{route} answered {(int)ani.Status}");
+            Assert.Equal("This form is out of date", ani.Heading);
+        }
+        await ani.GoAsync(business + "/today");
+        Assert.Equal("Today", ani.Heading);
+    }
+
+    [Fact]
+    public async Task Every_page_behind_sign_in_asks_a_stranger_to_sign_in()
+    {
+        var stranger = app.Open();
+        var tenant = Guid.NewGuid();
+        foreach (var path in new[] { "/businesses", "/businesses/new", "/account", "/account/two-step", $"/b/{tenant}", $"/b/{tenant}/today", $"/b/{tenant}/people", $"/b/{tenant}/sites", $"/b/{tenant}/settings", $"/b/{tenant}/settings/restore/1", $"/b/{tenant}/history" })
+        {
+            await stranger.GoAsync(path);
+            Assert.Equal("Sign in", stranger.Heading);
+        }
+    }
+
+    [Fact]
+    public async Task Unknown_addresses_and_broken_links_get_a_page_with_a_way_out()
+    {
+        var stranger = app.Open();
+        foreach (var path in new[] { "/nothing-here", "/b/not-an-id/today", "/invite/broken" })
+        {
+            await stranger.GoAsync(path);
+            Assert.Equal(HttpStatusCode.NotFound, stranger.Status);
+            Assert.NotNull(stranger.Page.QuerySelector("main a, header a[href='/']"));
+        }
+    }
+
+    [Fact]
+    public async Task Pages_carry_protective_headers_and_assets_load()
+    {
+        var stranger = app.Open();
+        await stranger.GoAsync("/sign-in");
+        Assert.Contains("frame-ancestors 'none'", stranger.Response.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal("nosniff", stranger.Response.Headers.GetValues("X-Content-Type-Options").Single());
+        foreach (var asset in stranger.Page.QuerySelectorAll("link[href], img[src]").Select(e => e.GetAttribute("href") ?? e.GetAttribute("src")!).Distinct().ToList())
+        {
+            await stranger.GoAsync(asset);
+            Assert.Equal(HttpStatusCode.OK, stranger.Status);
+        }
+        await stranger.GoAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, stranger.Status);
+    }
+}
