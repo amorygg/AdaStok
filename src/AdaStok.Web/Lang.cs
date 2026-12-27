@@ -1,6 +1,7 @@
 using System.Globalization;
 using AdaStok.Core;
 using AdaStok.Core.Access;
+using AdaStok.Core.Catalog;
 using AdaStok.Core.Settings;
 
 namespace AdaStok.Web;
@@ -71,6 +72,35 @@ public static class Lang
         _ => key,
     };
 
+    public static string Unit(string key, decimal amount = 2) => key switch
+    {
+        "piece" => amount == 1 ? L("piece", "buah") : L("pieces", "buah"),
+        _ => key,
+    };
+
+    public static string UnitChoice(string key) => key switch
+    {
+        "piece" => L("Pieces", "Buah"),
+        "g" => L("Grams (g)", "Gram (g)"),
+        "kg" => L("Kilograms (kg)", "Kilogram (kg)"),
+        "ml" => L("Milliliters (ml)", "Mililiter (ml)"),
+        "l" => L("Liters (l)", "Liter (l)"),
+        "cm" => L("Centimeters (cm)", "Sentimeter (cm)"),
+        "m" => L("Meters (m)", "Meter (m)"),
+        _ => key,
+    };
+
+    /// <summary>Always number and unit together, so a quantity is never read without knowing what it counts.</summary>
+    public static string Quantity(decimal amount, string unit, string locale) => $"{Numbers.Format(amount, locale)} {Unit(unit, amount)}";
+
+    public static string Axis(string key) => key switch
+    {
+        Axes.Size => L("Size", "Ukuran"),
+        Axes.Color => L("Color", "Warna"),
+        Axes.Material => L("Material", "Bahan"),
+        _ => key,
+    };
+
     public static string Setting(string field) => field.StartsWith("module:") ? Module(field[7..]) : field switch
     {
         nameof(BusinessSettings.Currency) => L("Currency", "Mata uang"),
@@ -121,6 +151,16 @@ public static class Lang
         "role.granted" => L("Gave a role", "Memberi peran"),
         "role.ended" => L("Removed a role", "Mencabut peran"),
         "settings.published" => L("Published settings", "Menerbitkan pengaturan"),
+        "item.added" => L("Added an item", "Menambah barang"),
+        "item.renamed" => L("Changed item details", "Mengubah data barang"),
+        "item.archived" => L("Archived an item", "Mengarsipkan barang"),
+        "item.restored" => L("Restored an item", "Mengaktifkan kembali barang"),
+        "pack.added" => L("Added a pack", "Menambah kemasan"),
+        "pack.resized" => L("Changed a pack size", "Mengubah isi kemasan"),
+        "pack.retired" => L("Stopped buying a pack", "Berhenti membeli kemasan"),
+        "code.added" => L("Added a printed code", "Menambah kode cetak"),
+        "code.issued" => L("Made a label code", "Membuat kode label"),
+        "code.ended" => L("Stopped using a code", "Berhenti memakai kode"),
         _ => action,
     };
 
@@ -130,6 +170,10 @@ public static class Lang
         "site" => $"{L("Site", "Lokasi")}: {(value == "*" ? L("all sites", "semua lokasi") : value)}",
         "template" => $"{L("Template", "Templat")}: {Template(value)}",
         "name" => $"{L("Name", "Nama")}: {value}",
+        "size" => $"{L("Contents", "Isi")}: {value.Replace(" > ", L(" to ", " menjadi "))}",
+        "code" => $"{L("Code", "Kode")}: {value}",
+        "unit" => $"{L("Counted in", "Dihitung dalam")}: {Unit(value)}",
+        "before" => $"{L("Before", "Sebelumnya")}: {value}",
         _ when value.Split(" > ") is [var before, var after] => $"{Setting(key)}: {SettingValue(before)} {L("to", "menjadi")} {SettingValue(after)}",
         _ => $"{key}: {value}",
     };
@@ -158,6 +202,30 @@ public static class Lang
         "membership_suspended" => L("Your access to this business is suspended. Ask an owner to restore it.", "Akses Anda ke usaha ini dinonaktifkan. Minta pemilik untuk mengaktifkannya kembali."),
         "business_closed" => L("This business account is suspended or closed.", "Akun usaha ini dinonaktifkan atau ditutup."),
         "permission_needed" => L("Your role does not include this page.", "Peran Anda tidak mencakup halaman ini."),
+        "module_off" => L($"This business does not use this feature: {Module(error.Field!)}. An owner can turn it on in settings.", $"Usaha ini tidak memakai fitur ini: {Module(error.Field!)}. Pemilik bisa mengaktifkannya di pengaturan."),
+        "item_name_required" => L("Enter the item name, up to 200 characters.", "Isi nama barang, paling banyak 200 karakter."),
+        "unit_required" => L("Choose the unit you count this item in.", "Pilih satuan untuk menghitung barang ini."),
+        "scale_range" => L("Pieces are counted whole. Choose fewer decimals for this unit.", "Buah dihitung utuh. Pilih lebih sedikit desimal untuk satuan ini."),
+        "sku_format" => L("Use letters A to Z, digits, spaces and . _ / + - for the item code, up to 60 characters.", "Gunakan huruf A sampai Z, angka, spasi, dan . _ / + - untuk kode barang, paling banyak 60 karakter."),
+        "sku_taken" => L($"Another item already uses this code: {Names(error)}.", $"Kode ini sudah dipakai barang lain: {Names(error)}."),
+        "variants_off" => L("Turn on sizes and colors in settings first.", "Aktifkan ukuran dan warna di pengaturan dulu."),
+        "too_many_variants" => L("This makes more than 100 combinations. Add them in smaller groups.", "Ini menghasilkan lebih dari 100 kombinasi. Tambahkan dalam kelompok yang lebih kecil."),
+        "option_long" => L("Keep each size, color or material under 60 characters.", "Setiap ukuran, warna, atau bahan paling banyak 60 karakter."),
+        "option_required" => L($"Enter at least one value for: {Axis(error.Field!)}.", $"Isi paling sedikit satu nilai untuk: {Axis(error.Field!)}."),
+        "no_variants" => L("This item was added without sizes or colors. Add a new item for the variants.", "Barang ini ditambahkan tanpa ukuran atau warna. Tambahkan barang baru untuk variannya."),
+        "variants_exist" => L("All of these combinations already exist.", "Semua kombinasi ini sudah ada."),
+        "variant_exists" => L("Another active item already has the same size and color. Archive that one first.", "Barang aktif lain sudah punya ukuran dan warna yang sama. Arsipkan barang itu dulu."),
+        "pack_label_required" => L("Enter a pack name of up to 40 characters, for example Box.", "Isi nama kemasan, paling banyak 40 karakter, misalnya Dus."),
+        "pack_label_taken" => L("This item already has a pack with that name. To change what is inside it, use Change contents.", "Barang ini sudah punya kemasan dengan nama itu. Untuk mengubah isinya, gunakan Ubah isi."),
+        "pack_fixed" => L("This pack can no longer be changed.", "Kemasan ini tidak bisa diubah lagi."),
+        "factor_range" => L("Enter how much is inside one pack, as a number above zero.", "Isi jumlah di dalam satu kemasan, berupa angka lebih dari nol."),
+        "factor_fraction" => L("This size would leave a fraction that the item cannot be counted in. Enter a whole number, or allow fewer decimals.", "Isi ini menyisakan pecahan yang tidak bisa dihitung untuk barang ini. Isi angka bulat, atau kurangi desimalnya."),
+        "factor_same" => L("The pack already has these contents.", "Isi kemasan ini memang sudah sebanyak itu."),
+        "number_format" => error.Names is ["id-ID"] ? L("Write the number as 1250 or 1.250,5. This business uses a comma for decimals.", "Tulis angkanya seperti 1250 atau 1.250,5. Usaha ini memakai koma untuk desimal.") : L("Write the number as 1250 or 1,250.5. This business uses a point for decimals.", "Tulis angkanya seperti 1250 atau 1,250.5. Usaha ini memakai titik untuk desimal."),
+        "code_required" => L("Enter the code exactly as printed, up to 64 characters.", "Isi kode persis seperti yang tercetak, paling banyak 64 karakter."),
+        "code_already_here" => L("This pack already has that code.", "Kemasan ini sudah punya kode itu."),
+        "code_is_internal" => L($"This code is on a label made by your business for: {Names(error)}. It cannot mean two things.", $"Kode ini ada di label buatan usaha Anda untuk: {Names(error)}. Kode itu tidak boleh berarti dua hal."),
+        "code_shared" => L($"This code already belongs to: {Names(error)}. If the supplier really prints it on both, tick the box below and staff will be asked to choose at every scan.", $"Kode ini sudah dipakai untuk: {Names(error)}. Jika pemasok memang mencetaknya di keduanya, centang kotak di bawah dan petugas akan diminta memilih setiap kali memindai."),
         "try_again" => L("The business was not created. Submit the form again.", "Usaha belum dibuat. Kirim formulir ini lagi."),
         "sign_in_failed" => L("The email or password is wrong, or the email is not confirmed yet.", "Email atau kata sandi salah, atau email belum dikonfirmasi."),
         "locked_out" => L("Too many attempts. Wait 5 minutes, then try again.", "Terlalu banyak percobaan. Tunggu 5 menit, lalu coba lagi."),

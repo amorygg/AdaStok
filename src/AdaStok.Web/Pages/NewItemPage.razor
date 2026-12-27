@@ -1,0 +1,58 @@
+<Frame Shell="Shell" Title="@L("Add an item", "Tambah barang")">
+    <Problem Error="Error" />
+    <form method="post" action="/b/@Shell.TenantId/catalog/new">
+        <AntiforgeryToken />
+        <Field Name="Name" Label="@L("Item name", "Nama barang")" Value="@V("Name")" Error="Error" maxlength="200" required />
+        <div class="pair">
+            <Field Name="Code" Label="@L("Item code (SKU)", "Kode barang (SKU)")" Hint="@L("Your own short code, for example AA-01.", "Kode singkat buatan Anda, misalnya AA-01.")" Value="@V("Code")" Error="Error" maxlength="60" autocapitalize="characters" spellcheck="false" required />
+            <Field Name="Category" Label="@L("Category (optional)", "Kategori (opsional)")" Hint="@L("Groups items in lists.", "Mengelompokkan barang di daftar.")" Value="@V("Category")" Error="Error" maxlength="100" />
+        </div>
+        <div class="pair">
+            <Choice Name="BaseUnit" Label="@L("Counted and sold in", "Dihitung dan dijual dalam")" Options="@Units.All.Select(u => u.Key).ToList()" Value="@V("BaseUnit")" Show="UnitChoice" />
+            <Choice Name="Scale" Label="@L("Decimals (pieces are always whole)", "Desimal (buah selalu utuh)")" Options="@Decimals" Value="@V("Scale")" Show="@(d => d == "0" ? L("None", "Tanpa desimal") : Numbers.Format(Step(d), Shell.Locale))" />
+        </div>
+        <p class="hint">@L("The unit cannot be changed later, because old quantities would change their meaning.", "Satuan tidak bisa diubah nanti, karena arti jumlah lama akan ikut berubah.")</p>
+        <fieldset>
+            <legend>@L("The box it arrives in (optional)", "Dus kedatangannya (opsional)")</legend>
+            <div class="pair">
+                <Field Name="PackLabel" Label="@L("Pack name", "Nama kemasan")" Value="@V("PackLabel")" Error="Error" maxlength="40" placeholder="@L("Box", "Dus")" />
+                <Field Name="PackFactor" Label="@L("How many units inside", "Isi per kemasan")" Value="@V("PackFactor")" Error="Error" inputmode="decimal" autocomplete="off" placeholder="12" />
+            </div>
+            <Field Name="PackCode" Label="@L("Barcode printed on the box", "Barcode yang tercetak di dus")" Hint="@L("Scan it here. Zeros at the start are kept.", "Pindai di sini. Angka nol di depan tetap disimpan.")" Value="@V("PackCode")" Error="Error" maxlength="64" autocomplete="off" spellcheck="false" />
+            @if (Error?.Code == "code_shared")
+            {
+                <p>@L("To share this code, save the item without it, then add the code on the item page.", "Untuk memakai kode bersama, simpan barang tanpa kode ini, lalu tambahkan kodenya di halaman barang.")</p>
+            }
+        </fieldset>
+        @if (Shell.Modules.Contains(Modules.Variants))
+        {
+            <fieldset>
+                <legend>@L("Sizes, colors and materials (optional)", "Ukuran, warna, dan bahan (opsional)")</legend>
+                <p class="hint">@L("Separate values with commas. Every combination becomes its own item, with the values added to the code.", "Pisahkan dengan koma. Setiap kombinasi menjadi barang tersendiri, dan nilainya ditambahkan ke kode.")</p>
+                @foreach (var axis in Axes.All)
+                {
+                    <Field Name="@axis" Label="@Axis(axis)" Value="@V(axis)" Error="Error" placeholder="@Example(axis)" autocomplete="off" />
+                }
+            </fieldset>
+        }
+        <button class="primary">@L("Add item", "Tambah barang")</button>
+    </form>
+</Frame>
+
+@code {
+    private static readonly string[] Decimals = ["0", "1", "2", "3"];
+
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public IReadOnlyDictionary<string, string> Typed { get; set; } = new Dictionary<string, string>();
+    [Parameter] public Error? Error { get; set; }
+
+    private string? V(string name) => Typed.GetValueOrDefault(name);
+    private static decimal Step(string decimals) => decimals switch { "1" => 0.1m, "2" => 0.01m, _ => 0.001m };
+
+    private static string Example(string axis) => axis switch
+    {
+        Axes.Size => "S, M, L",
+        Axes.Color => L("Red, Blue", "Merah, Biru"),
+        _ => L("Cotton, Linen", "Katun, Linen"),
+    };
+}

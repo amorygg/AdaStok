@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -21,6 +22,10 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<SettingsVersion> SettingsVersions => Set<SettingsVersion>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<Sku> Skus => Set<Sku>();
+    public DbSet<Pack> Packs => Set<Pack>();
+    public DbSet<ItemCode> ItemCodes => Set<ItemCode>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -99,15 +104,82 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasKey(x => new { x.TenantId, x.Id });
             b.Property(x => x.Id).UseIdentityAlwaysColumn();
             b.Property(x => x.RecordedAt).HasDefaultValueSql("clock_timestamp()");
-            b.Property(x => x.Details).HasColumnType("jsonb").HasConversion(
-                v => JsonSerializer.Serialize(v, JsonSerializerOptions.Default),
-                v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, JsonSerializerOptions.Default)!,
-                new ValueComparer<Dictionary<string, string>>((a, c) => ReferenceEquals(a, c), v => v.Count, v => v));
+            Json(b.Property(x => x.Details));
             b.HasOne<Business>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Actor).WithMany().HasForeignKey(x => new { x.TenantId, x.ActorId }).OnDelete(DeleteBehavior.Restrict);
         });
+        ConfigureCatalog(model);
         SnakeCase.NameColumns(model);
     }
+
+    private static void ConfigureCatalog(ModelBuilder model)
+    {
+        model.Entity<Product>(b =>
+        {
+            Owned(b, "products");
+            b.Property(x => x.Name).HasMaxLength(200);
+            b.Property(x => x.Category).HasMaxLength(100);
+        });
+        model.Entity<Sku>(b =>
+        {
+            Owned(b, "skus");
+            b.ToTable(t =>
+            {
+                t.HasCheckConstraint("code_clean", "code = btrim(code) AND code <> '' AND code_key = upper(code)");
+                t.HasCheckConstraint("scale_range", "scale BETWEEN 0 AND 6");
+            });
+            b.Property(x => x.Code).HasMaxLength(60);
+            b.Property(x => x.CodeKey).HasMaxLength(60);
+            b.Property(x => x.BaseUnit).HasMaxLength(20);
+            b.Property(x => x.OptionKey).HasMaxLength(400);
+            Json(b.Property(x => x.Options));
+            b.HasOne(x => x.Product).WithMany().HasForeignKey(x => new { x.TenantId, x.ProductId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.CodeKey }).IsUnique().HasDatabaseName("one_sku_code");
+            b.HasIndex(x => new { x.TenantId, x.ProductId, x.OptionKey }).IsUnique().HasFilter("active").HasDatabaseName("one_active_variant");
+        });
+        model.Entity<Pack>(b =>
+        {
+            Owned(b, "packs");
+            b.ToTable(t =>
+            {
+                t.HasCheckConstraint("factor_range", "factor > 0 AND factor < 100000000000000");
+                t.HasCheckConstraint("entry_scale_range", "entry_scale BETWEEN 0 AND 6");
+                t.HasCheckConstraint("base_is_one", "NOT is_base OR (factor = 1 AND retired_at IS NULL)");
+            });
+            b.Property(x => x.Label).HasMaxLength(40);
+            b.Property(x => x.LabelKey).HasMaxLength(40);
+            b.Property(x => x.Factor).HasPrecision(20, 6);
+            b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasAlternateKey(x => new { x.TenantId, x.SkuId, x.Id });
+            b.HasOne<Pack>().WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.ReplacesId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.SkuId, x.LabelKey }).IsUnique().HasFilter("retired_at IS NULL").HasDatabaseName("one_current_pack");
+            b.HasIndex(x => new { x.TenantId, x.SkuId }).IsUnique().HasFilter("is_base").HasDatabaseName("one_base_pack");
+        });
+        model.Entity<ItemCode>(b =>
+        {
+            Owned(b, "item_codes");
+            b.ToTable(t =>
+            {
+                t.HasCheckConstraint("code_clean", "code = btrim(code) AND code <> ''");
+                t.HasCheckConstraint("origin_known", "origin IN ('internal','printed')");
+            });
+            b.Property(x => x.Code).HasMaxLength(64);
+            b.Property(x => x.Origin).HasConversion(v => SnakeCase.Of(v.ToString()), v => Enum.Parse<CodeOrigin>(v, true)).HasMaxLength(20);
+            // Points at the pack and its SKU together, so a code cannot name a pack of a different item.
+            b.HasOne(x => x.Pack).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            // A printed label may still be on a shelf after its code ends, so an internal code is never issued twice.
+            // Both indexes cover the same columns. EF keeps them apart only when the name is part of the call.
+            b.HasIndex(x => new { x.TenantId, x.Code }, "one_internal_code").IsUnique().HasFilter("origin = 'internal'");
+            b.HasIndex(x => new { x.TenantId, x.PackId, x.Code }).IsUnique().HasFilter("ended_at IS NULL").HasDatabaseName("one_open_code");
+            b.HasIndex(x => new { x.TenantId, x.Code }, "scan_lookup").HasFilter("ended_at IS NULL");
+        });
+    }
+
+    private static void Json(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<Dictionary<string, string>> property) =>
+        property.HasColumnType("jsonb").HasConversion(
+            v => JsonSerializer.Serialize(v, JsonSerializerOptions.Default),
+            v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, JsonSerializerOptions.Default)!,
+            new ValueComparer<Dictionary<string, string>>((a, c) => ReferenceEquals(a, c), v => v.Count, v => v));
 
     private static void Owned<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> entity, string table) where T : TenantRow
     {

@@ -1,0 +1,14 @@
+<Frame Shell="Shell" Title="@L("More", "Lainnya")">
+    <ul class="links">
+        @foreach (var (path, label) in Frame.Management(Shell))
+        {
+            <li><a href="/b/@Shell.TenantId/@path">@label</a></li>
+        }
+        <li><a href="/account">@L("Your account and language", "Akun dan bahasa Anda")</a></li>
+        <li><a href="/businesses">@L("Switch business", "Ganti usaha")</a></li>
+    </ul>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+}

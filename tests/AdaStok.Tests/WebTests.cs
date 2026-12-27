@@ -171,7 +171,7 @@ public sealed class WorkspaceTests(TestDatabase db)
 
         await ani.GoAsync("/businesses");
         Assert.Equal(["Gudang Kenanga", "Toko Melati"], ani.Page.QuerySelectorAll(".shelf strong").Select(e => e.TextContent));
-        foreach (var page in new[] { "/today", "/people", "/sites", "/settings", "/history" })
+        foreach (var page in new[] { "/today", "/catalog", "/catalog/new", "/more", "/people", "/sites", "/settings", "/history" })
         {
             await ani.GoAsync(first + page);
             Assert.Equal(HttpStatusCode.OK, ani.Status);
@@ -201,8 +201,8 @@ public sealed class WorkspaceTests(TestDatabase db)
         await citra.GoAsync(link);
         await citra.SubmitAsync(link);
         Assert.Equal(business + "/today", citra.Path);
-        Assert.Equal(["Today"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
-        Assert.Contains("Stock work is not available yet", citra.Text);
+        Assert.Equal(["Today", "Items", "More"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
+        Assert.Contains("Items are ready to look up", citra.Text);
 
         await citra.GoAsync(business + "/people");
         Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
@@ -403,5 +403,114 @@ public sealed class SurfaceTests(TestDatabase db)
         }
         await stranger.GoAsync("/health");
         Assert.Equal(HttpStatusCode.OK, stranger.Status);
+    }
+}
+
+public sealed class CatalogPageTests(TestDatabase db)
+{
+    private readonly TestApp app = db.App;
+
+    [Fact]
+    public async Task The_sample_shop_can_add_a_battery_scan_its_box_and_handle_a_smaller_box()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Contoh");
+        await ani.GoAsync(business + "/catalog?find=001200");
+        Assert.Equal("No item uses 001200", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        await ani.ClickAsync("Add a new item");
+        Assert.Equal("001200", ani.Page.QuerySelector("#PackCode")!.GetAttribute("value"));
+
+        // 12.5 is not a number in this business's format, and the rest of the form survives the refusal.
+        await ani.SubmitAsync(business + "/catalog/new", ("Name", "Baterai AA"), ("Code", "AA-01"), ("PackLabel", "Dus"), ("PackFactor", "12.5"));
+        Assert.Contains("uses a comma for decimals", ani.Text);
+        Assert.Equal("Baterai AA", ani.Page.QuerySelector("#Name")!.GetAttribute("value"));
+        await ani.SubmitAsync(business + "/catalog/new", ("PackFactor", "12"));
+        Assert.Contains("Item added.", ani.Text);
+        Assert.Contains("1 Dus = 12 pieces", ani.Text);
+        var item = ani.Path.Split('?')[0];
+
+        await ani.GoAsync(business + "/catalog?find=001200");
+        Assert.Equal("1 Dus = 12 pieces", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        await ani.GoAsync(business + "/catalog?find=aa-01");
+        Assert.Equal("1 piece, the counting unit", ani.Page.QuerySelector(".tray h2")!.TextContent);
+
+        string Form(string ending) => ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").Last(a => a.EndsWith(ending));
+        await ani.SubmitAsync(Form("/resize"), ("Factor", "10"), ("SameCodes", "on"));
+        Assert.Contains("New contents saved.", ani.Text);
+        await ani.GoAsync(business + "/catalog?find=001200");
+        Assert.Equal("001200 is printed on more than one pack", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        Assert.Equal(["1 Dus = 10 pieces", "1 Dus = 12 pieces"], ani.Page.QuerySelectorAll(".shelf strong").Select(s => s.TextContent));
+        await ani.GoAsync(ani.Page.QuerySelectorAll(".shelf a").Last().GetAttribute("href")!);
+        Assert.Contains("This is an earlier size.", ani.Text);
+
+        await ani.SubmitAsync(Form("/end"));
+        await ani.GoAsync(business + "/catalog?find=001200");
+        Assert.Equal("1 Dus = 10 pieces", ani.Page.QuerySelector(".tray h2")!.TextContent);
+
+        await ani.SubmitAsync(Form("/retire"));
+        Assert.Contains("no longer bought", ani.Text);
+        await ani.SubmitAsync(item + "/packs", ("PackLabel", "Karton"), ("PackFactor", "1.200"));
+        Assert.Contains("1 Karton = 1.200 pieces", ani.Text);
+        await ani.SubmitAsync(Form("/label"));
+        Assert.Contains("own label", ani.Text);
+        await ani.SubmitAsync(item + "/details", ("Name", "Baterai AA alkaline"));
+        Assert.Equal("Baterai AA alkaline", ani.Heading);
+        await ani.SubmitAsync(item + "/archive");
+        Assert.Contains("Archived", ani.Text);
+        await ani.SubmitAsync(item + "/restore");
+        Assert.Contains("Item restored.", ani.Text);
+        await ani.GoAsync(business + "/history");
+        Assert.Contains("Changed a pack size: AA-01 Dus", ani.Text);
+        Assert.Contains("Contents: 12 to 10", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_shared_code_is_only_added_after_ticking_the_box_and_the_form_reopens_with_what_was_typed()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Bersama");
+        await ani.GoAsync(business + "/catalog/new");
+        await ani.SubmitAsync(business + "/catalog/new", ("Name", "Baterai"), ("Code", "A"), ("PackLabel", "Dus"), ("PackFactor", "12"), ("PackCode", "777"));
+        await ani.GoAsync(business + "/catalog/new");
+        await ani.SubmitAsync(business + "/catalog/new", ("Name", "Kabel"), ("Code", "B"));
+        var add = ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").Single(a => a.EndsWith("/codes"));
+        await ani.SubmitAsync(add, ("Code", "777"));
+        Assert.Contains("This code already belongs to: A Dus (12)", ani.Text);
+        Assert.True(ani.Page.QuerySelector("details[open]")!.QuerySelector("input[name=Code]")!.GetAttribute("value") == "777");
+        await ani.SubmitAsync(add, ("Shared", "on"));
+        Assert.Contains("Shared, staff choose", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_clothing_shop_adds_every_size_and_color_and_finds_one_by_words()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Baju", "clothing");
+        await ani.GoAsync(business + "/catalog/new");
+        await ani.SubmitAsync(business + "/catalog/new", ("Name", "Kaos polos"), ("Code", "KAOS"), ("size", "M, L"), ("color", "Merah, Biru"));
+        Assert.Equal(3, ani.Page.QuerySelectorAll(".items li").Length);
+        await ani.SubmitAsync(ani.Path.Split('?')[0] + "/variants", ("size", "XL"), ("color", "Biru"));
+        Assert.Contains("Sizes and colors added.", ani.Text);
+        await ani.GoAsync(business + "/catalog?find=kaos+biru+xl");
+        Assert.Equal(["Kaos polos, size XL, color Biru"], ani.Page.QuerySelectorAll(".items a").Select(a => a.TextContent));
+        Assert.Contains("No exact match", ani.Text);
+    }
+
+    [Fact]
+    public async Task Staff_can_look_up_but_see_no_edit_controls()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Staf");
+        await ani.GoAsync(business + "/catalog/new");
+        await ani.SubmitAsync(business + "/catalog/new", ("Name", "Baterai"), ("Code", "AA-01"));
+        var item = ani.Path.Split('?')[0];
+        await ani.GoAsync(business + "/people");
+        var citra = await app.SignedUpAsync("Citra");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", citra.Email), ("Role", ani.Page.QuerySelectorAll("#Role option").Single(o => o.TextContent == "Counter staff").GetAttribute("value")!), ("Site", "all"));
+        await citra.GoAsync(app.Mail.LinkFor(citra.Email));
+        await citra.SubmitAsync(citra.Path);
+        await citra.GoAsync(item);
+        Assert.Equal("Baterai", citra.Heading);
+        Assert.DoesNotContain(citra.Page.QuerySelectorAll("main form"), f => f.GetAttribute("method") == "post");
+        await citra.GoAsync(business + "/catalog/new");
+        Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
+        await citra.GoAsync(business + "/more");
+        Assert.Equal(["Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
     }
 }

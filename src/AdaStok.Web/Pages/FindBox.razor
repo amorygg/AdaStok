@@ -1,0 +1,14 @@
+@* A scanner types the code and presses Enter. That looks an item up and never changes anything. *@
+<form class="find" method="get" action="/b/@Shell.TenantId/catalog" role="search">
+    <div class="field">
+        <label for="find">@L("Scan or type a code or name", "Pindai atau ketik kode atau nama")</label>
+        <input id="find" name="find" type="text" value="@Text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus="@Focus" />
+    </div>
+    <button class="primary">@L("Find", "Cari")</button>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public bool Focus { get; set; } = true;
+}

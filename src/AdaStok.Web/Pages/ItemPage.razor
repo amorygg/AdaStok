@@ -1,0 +1,170 @@
+<Frame Shell="Shell" Title="@ItemLine.Name(View.Item)">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="false" />
+    @if (Scanned is { } hit)
+    {
+        <section class="tray" role="status">
+            <h2>@ItemLine.Contents(hit, View.Item, Shell.Locale)</h2>
+            <p>@L($"Scanned {Scan}.", $"Dipindai {Scan}.") @(hit.RetiredAt is null ? "" : L("This is an earlier size. It is no longer bought, but can be counted and returned.", "Ini isi lama. Sudah tidak dibeli, tetapi masih bisa dihitung dan diretur."))</p>
+        </section>
+    }
+    <div class="codes-of">
+        <span class="bin code">@View.Item.Code</span>
+        @if (!View.Item.Active) { <span class="state">@L("Archived", "Diarsipkan")</span> }
+        <span>@(View.Item.Category is null ? "" : $"{View.Item.Category} · ")@L("Counted in", "Dihitung dalam") @Unit(View.Item.BaseUnit)</span>
+    </div>
+
+    <h2>@L("Packs and codes", "Kemasan dan kode")</h2>
+    <ul class="rows packs">
+        @foreach (var pack in View.Packs)
+        {
+            <li>
+                <div class="grow">
+                    <strong>@ItemLine.Contents(pack, View.Item, Shell.Locale)</strong>
+                    @if (pack.RetiredAt is { } retired) { <span class="state">@L("Earlier size", "Isi lama")</span> <span class="hint">@L("Not bought since", "Tidak dibeli sejak") @Lang.At(retired, Shell.TimeZone)</span> }
+                    @if (pack.Codes.Count == 0)
+                    {
+                        <p class="hint">@L("No code yet", "Belum ada kode")</p>
+                    }
+                    else
+                    {
+                        <ul class="codes-of">
+                            @foreach (var mark in pack.Codes)
+                            {
+                                <li><code>@mark.Code</code> @(mark.Origin == CodeOrigin.Internal ? L("own label", "label sendiri") : L("printed", "tercetak")) @if (mark.Shared) { <span class="state">@L("Shared, staff choose", "Bersama, petugas memilih")</span> }</li>
+                            }
+                        </ul>
+                    }
+                </div>
+                @if (MayEdit)
+                {
+                    <details open="@(Draft?.Pack == pack.Id)">
+                        <summary>@L("Change", "Ubah")<span class="unseen"> @ItemLine.PackName(pack)</span></summary>
+                        <form method="post" action="@Url($"packs/{pack.Id}/codes")">
+                            <AntiforgeryToken />
+                            <Field Id="@($"code-{pack.Id}")" Name="Code" Label="@L("Add a printed code", "Tambah kode cetak")" Value="@Typed("codes", pack, "Code")" Error="@At("codes", pack)" maxlength="64" autocomplete="off" spellcheck="false" required />
+                            @if (At("codes", pack)?.Code == "code_shared")
+                            {
+                                <label class="choice"><input type="checkbox" name="Shared" value="on" /><span>@L("The supplier prints this code on both packs", "Pemasok mencetak kode ini di kedua kemasan")</span></label>
+                            }
+                            <button class="secondary">@L("Add code", "Tambah kode")</button>
+                        </form>
+                        @if (pack.Codes.All(c => c.Origin != CodeOrigin.Internal))
+                        {
+                            <form method="post" action="@Url($"packs/{pack.Id}/label")">
+                                <AntiforgeryToken />
+                                <button class="secondary">@L("Make a code for your own label", "Buat kode untuk label sendiri")</button>
+                            </form>
+                        }
+                        @foreach (var mark in pack.Codes)
+                        {
+                            <form method="post" action="@Url($"codes/{mark.Id}/end")">
+                                <AntiforgeryToken />
+                                <button class="secondary">@(mark.Shared && pack.RetiredAt is not null ? L($"Old packs are gone. Stop using {mark.Code} for them", $"Kemasan lama sudah habis. Berhenti memakai {mark.Code} untuknya") : L($"Stop using {mark.Code}", $"Berhenti memakai {mark.Code}"))</button>
+                            </form>
+                        }
+                        @if (!pack.IsBase && pack.RetiredAt is null)
+                        {
+                            <form method="post" action="@Url($"packs/{pack.Id}/resize")">
+                                <AntiforgeryToken />
+                                <Field Id="@($"factor-{pack.Id}")" Name="Factor" Label="@L($"New contents of 1 {pack.Label}, in {Unit(View.Item.BaseUnit)}", $"Isi baru 1 {pack.Label}, dalam {Unit(View.Item.BaseUnit)}")" Hint="@L("Use this when the supplier ships a different size. The earlier size is kept.", "Gunakan ini saat pemasok mengirim isi yang berbeda. Isi lama tetap disimpan.")" Value="@Typed("resize", pack, "Factor")" Error="@At("resize", pack)" inputmode="decimal" autocomplete="off" required />
+                                @if (pack.Codes.Any(c => c.Origin == CodeOrigin.Printed))
+                                {
+                                    <label class="choice"><input type="checkbox" name="SameCodes" value="on" checked="@(Typed("resize", pack, "SameCodes") == "on")" /><span>@L("The new pack has the same printed code. Staff choose at every scan until the old packs are gone.", "Kemasan baru memakai kode cetak yang sama. Petugas memilih setiap kali memindai sampai kemasan lama habis.")</span></label>
+                                }
+                                <button class="secondary">@L("Change contents", "Ubah isi")</button>
+                            </form>
+                            <form method="post" action="@Url($"packs/{pack.Id}/retire")">
+                                <AntiforgeryToken />
+                                <button class="danger">@L($"Stop buying this {pack.Label}", $"Berhenti membeli {pack.Label} ini")</button>
+                            </form>
+                        }
+                    </details>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (MayEdit)
+    {
+        <h2>@L("Add a pack", "Tambah kemasan")</h2>
+        <form method="post" action="@Url("packs")">
+            <AntiforgeryToken />
+            <div class="pair">
+                <Field Name="PackLabel" Label="@L("Pack name", "Nama kemasan")" Value="@Typed("packs", null, "PackLabel")" Error="@At("packs", null)" maxlength="40" required />
+                <Field Name="PackFactor" Label="@L($"Contents, in {Unit(View.Item.BaseUnit)}", $"Isi, dalam {Unit(View.Item.BaseUnit)}")" Value="@Typed("packs", null, "PackFactor")" Error="@At("packs", null)" inputmode="decimal" autocomplete="off" required />
+            </div>
+            <Field Name="PackCode" Label="@L("Printed barcode (optional)", "Barcode cetak (opsional)")" Value="@Typed("packs", null, "PackCode")" Error="@At("packs", null)" maxlength="64" autocomplete="off" spellcheck="false" />
+            @if (View.Item.BaseUnit != "piece")
+            {
+                <Choice Name="EntryScale" Label="@L("Can part of a pack be entered?", "Bolehkah mengisi sebagian kemasan?")" Options="@(new[] { "0", "1", "2", "3" })" Value="@Typed("packs", null, "EntryScale")" Show="@(d => d == "0" ? L("Whole packs only", "Hanya kemasan utuh") : L($"Up to {d} decimals", $"Sampai {d} desimal"))" />
+            }
+            <button class="primary">@L("Add pack", "Tambah kemasan")</button>
+        </form>
+    }
+
+    @if (View.Siblings.Count > 0 || View.Axes.Count > 0 && MayEdit)
+    {
+        <h2>@L("Other sizes and colors", "Ukuran dan warna lain")</h2>
+        <ul class="rows items">
+            @foreach (var item in View.Siblings)
+            {
+                <ItemLine Shell="Shell" Item="item" />
+            }
+        </ul>
+    }
+    @if (View.Axes.Count > 0 && MayEdit && Shell.Modules.Contains(Modules.Variants))
+    {
+        <details class="more" open="@(Draft?.Form == "variants")">
+            <summary>@L("Add sizes or colors", "Tambah ukuran atau warna")</summary>
+            <form method="post" action="@Url("variants")">
+                <AntiforgeryToken />
+                <Field Id="prefix" Name="Code" Label="@L("Start of the item code", "Awal kode barang")" Value="@(Typed("variants", null, "Code") ?? View.Item.Code.Split('-')[0])" Error="@At("variants", null)" maxlength="50" required />
+                @foreach (var axis in View.Axes)
+                {
+                    <Field Name="@axis" Label="@Axis(axis)" Hint="@L("Separate with commas. Combinations you already have are skipped.", "Pisahkan dengan koma. Kombinasi yang sudah ada dilewati.")" Value="@Typed("variants", null, axis)" Error="@At("variants", null)" autocomplete="off" required />
+                }
+                <button class="secondary">@L("Add combinations", "Tambah kombinasi")</button>
+            </form>
+        </details>
+    }
+
+    @if (MayEdit)
+    {
+        <details class="more" open="@(Draft?.Form == "details")">
+            <summary>@L("Edit name, category or code", "Ubah nama, kategori, atau kode")</summary>
+            <form method="post" action="@Url("details")">
+                <AntiforgeryToken />
+                <Field Name="Name" Label="@L("Item name (all sizes and colors)", "Nama barang (semua ukuran dan warna)")" Value="@(Typed("details", null, "Name") ?? View.Item.Name)" Error="@At("details", null)" maxlength="200" required />
+                <div class="pair">
+                    <Field Name="Code" Label="@L("Item code (SKU)", "Kode barang (SKU)")" Value="@(Typed("details", null, "Code") ?? View.Item.Code)" Error="@At("details", null)" maxlength="60" spellcheck="false" required />
+                    <Field Name="Category" Label="@L("Category (optional)", "Kategori (opsional)")" Value="@(Typed("details", null, "Category") ?? View.Item.Category)" Error="@At("details", null)" maxlength="100" />
+                </div>
+                <button class="secondary">@L("Save details", "Simpan data")</button>
+            </form>
+        </details>
+        <form method="post" action="@Url(View.Item.Active ? "archive" : "restore")">
+            <AntiforgeryToken />
+            <button class="@(View.Item.Active ? "danger" : "secondary")">@(View.Item.Active ? L("Archive this item", "Arsipkan barang ini") : L("Restore this item", "Aktifkan kembali barang ini"))</button>
+        </form>
+    }
+    <FindBox Shell="Shell" Focus="false" />
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ItemView View { get; set; } = null!;
+    [Parameter] public string? Scan { get; set; }
+    [Parameter] public Guid? Pack { get; set; }
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    /// <summary>The form that was refused, so it opens again with what was typed.</summary>
+    [Parameter] public ItemDraft? Draft { get; set; }
+
+    private bool MayEdit => Shell.Permissions.Contains(Permissions.ManageCatalog);
+    private PackView? Scanned => Scan is null ? null : View.Packs.FirstOrDefault(p => p.Id == Pack);
+    private string Url(string path) => $"/b/{Shell.TenantId}/catalog/{View.Item.Id}/{path}";
+    private bool Is(string form, PackView? pack) => Draft?.Form == form && Draft.Pack == pack?.Id;
+    private string? Typed(string form, PackView? pack, string name) => Is(form, pack) ? Draft!.Values.GetValueOrDefault(name) : null;
+    private Error? At(string form, PackView? pack) => Is(form, pack) ? Error : null;
+}

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Infrastructure;
+using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Tenancy;
@@ -33,6 +34,7 @@ public sealed class TestDatabase : IAsyncLifetime
     public People People => _services.GetRequiredService<People>();
     public SettingsService Settings => _services.GetRequiredService<SettingsService>();
     public History History => _services.GetRequiredService<History>();
+    public Items Items => _services.GetRequiredService<Items>();
     public TenantGate Gate => _services.GetRequiredService<TenantGate>();
 
     public async ValueTask InitializeAsync()

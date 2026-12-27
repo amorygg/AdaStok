@@ -1,0 +1,23 @@
+@* One item in a list. The code comes first because staff match it against the shelf. *@
+<li>
+    <span class="bin code">@Item.Code</span>
+    <div class="grow">
+        <a href="/b/@Shell.TenantId/catalog/@Item.Id">@Name(Item)</a>
+        @if (!Item.Active) { <span class="state">@L("Archived", "Diarsipkan")</span> }
+        <p class="hint">@(Item.Category is null ? "" : $"{Item.Category} · ")@L("Counted in", "Dihitung dalam") @Unit(Item.BaseUnit)</p>
+    </div>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
+    [Parameter, EditorRequired] public ItemRow Item { get; set; } = null!;
+
+    /// <summary>Names the variant in words, so nobody has to tell red from blue by a swatch.</summary>
+    internal static string Name(ItemRow item) => item.Options.Count == 0 ? item.Name
+        : $"{item.Name}, {string.Join(", ", Axes.All.Where(item.Options.ContainsKey).Select(a => $"{Axis(a).ToLowerInvariant()} {item.Options[a]}"))}";
+
+    internal static string PackName(PackView pack) => pack.IsBase ? (Current == "id" ? Unit(pack.Label) : Unit(pack.Label, 1)) : pack.Label;
+    internal static string Contents(PackView pack, ItemRow item, string locale) => pack.IsBase
+        ? L($"1 {PackName(pack)}, the counting unit", $"1 {PackName(pack)}, satuan hitung")
+        : $"1 {PackName(pack)} = {Quantity(pack.Factor, item.BaseUnit, locale)}";
+}

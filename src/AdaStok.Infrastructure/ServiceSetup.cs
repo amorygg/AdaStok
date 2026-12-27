@@ -1,3 +1,4 @@
+using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Tenancy;
@@ -20,6 +21,7 @@ public static class ServiceSetup
         services.AddSingleton<People>();
         services.AddSingleton<SettingsService>();
         services.AddSingleton<History>();
+        services.AddSingleton<Items>();
         return services;
     }
 }

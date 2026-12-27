@@ -124,6 +124,7 @@ app.MapStaticAssets();
 app.MapGet("/health", async (IdentityDb db, CancellationToken cancel) => await db.Database.CanConnectAsync(cancel) ? Results.Ok() : Results.StatusCode(503));
 app.MapAccounts();
 app.MapBusinesses();
+app.MapCatalog();
 app.Run();
 
 public partial class Program;

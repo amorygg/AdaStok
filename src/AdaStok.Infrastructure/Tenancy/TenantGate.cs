@@ -13,7 +13,7 @@ public sealed record Caller(Guid UserId, bool SecondStep);
 public enum Reach { AnySite, Site, WholeBusiness }
 
 /// <summary>What an operation needs. AccessChange serializes changes to people, roles, sites and settings.</summary>
-public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySite, Guid? SiteId = null, bool AccessChange = false)
+public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySite, Guid? SiteId = null, bool AccessChange = false, string? Module = null)
 {
     public static readonly Needs Membership = new();
     public static Needs BusinessWide(string permission) => new(permission, Reach.WholeBusiness);
@@ -23,7 +23,7 @@ public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySit
 public sealed record SiteView(Guid Id, string Code, string Name, bool Active);
 
 /// <summary>What every business page shows around its content.</summary>
-public sealed record Shell(Guid TenantId, string BusinessName, string MemberName, string TimeZone, IReadOnlySet<string> Permissions, IReadOnlyList<SiteView> Sites);
+public sealed record Shell(Guid TenantId, string BusinessName, string MemberName, string TimeZone, string Locale, IReadOnlySet<string> Permissions, IReadOnlyList<SiteView> Sites, IReadOnlySet<string> Modules);
 
 public sealed record Visit<T>(Shell? Shell, Outcome<T> Result);
 
@@ -101,6 +101,9 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
                     return new Error(ErrorKind.SecondStepRequired, "second_step_required");
             }
 
+            if (needs.Module is { } module && !settings.Modules.Contains(module))
+                return new Error(ErrorKind.Forbidden, "module_off", module, await ManagersAsync(db, now, cancel));
+
             var outcome = await work(scope);
             if (!outcome.Ok || !needs.AccessChange)
                 return outcome;
@@ -170,8 +173,8 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
         var ids = scope.Grants.Select(g => g.SiteId).OfType<Guid>().ToList();
         var sites = await scope.Db.Sites.AsNoTracking().Where(s => s.Active && (everywhere || ids.Contains(s.Id)))
             .OrderBy(s => s.Code).Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel);
-        return new(scope.TenantId, scope.Business.DisplayName, scope.Member.DisplayName, scope.Settings.TimeZone,
-            scope.Grants.SelectMany(g => g.Permissions).ToHashSet(), sites);
+        return new(scope.TenantId, scope.Business.DisplayName, scope.Member.DisplayName, scope.Settings.TimeZone, scope.Settings.Locale,
+            scope.Grants.SelectMany(g => g.Permissions).ToHashSet(), sites, scope.Settings.Modules.ToHashSet());
     }
 
     private static Task BindAsync(TenantDb db, Guid tenantId, CancellationToken cancel) =>
@@ -201,5 +204,7 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
 
     private static bool IsTransient(Exception e) =>
         (e as PostgresException ?? e.InnerException as PostgresException)?.SqlState
-            is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure;
+            is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure
+            // Someone else saved the same code a moment earlier. The next attempt sees it and explains the conflict.
+            or PostgresErrorCodes.UniqueViolation;
 }

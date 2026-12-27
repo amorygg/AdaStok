@@ -1,0 +1,85 @@
+<Frame Shell="Shell" Title="@L("Items", "Barang")">
+    <FindBox Shell="Shell" Text="@View.Text" />
+    @if (View.Exact.Count > 1)
+    {
+        <section class="tray">
+            <h2>@L($"{View.Text} is printed on more than one pack", $"{View.Text} tercetak di lebih dari satu kemasan")</h2>
+            <p>@L("Look at the pack in your hand and choose what it says.", "Lihat kemasan di tangan Anda dan pilih sesuai tulisannya.")</p>
+            <ul class="shelf">
+                @foreach (var match in View.Exact)
+                {
+                    <li>
+                        <a class="bin" href="/b/@Shell.TenantId/catalog/@match.Item.Id?scan=@Uri.EscapeDataString(View.Text!)&pack=@match.Pack.Id">
+                            <strong>@ItemLine.Contents(match.Pack, match.Item, Shell.Locale)</strong>
+                            <span>@match.Item.Code · @ItemLine.Name(match.Item)@(match.Pack.RetiredAt is null ? "" : $" · {L("earlier size", "isi lama")}")</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+    else if (View.Text is not null && View.Similar.Count == 0)
+    {
+        <section class="tray">
+            <h2>@L($"No item uses {View.Text}", $"Tidak ada barang dengan {View.Text}")</h2>
+            @if (MayEdit)
+            {
+                <p>@L("Search by name to add this code to an item you already have, or add a new item.", "Cari dengan nama untuk menambahkan kode ini ke barang yang sudah ada, atau tambah barang baru.")</p>
+                <p><a class="button primary" href="/b/@Shell.TenantId/catalog/new?code=@Uri.EscapeDataString(View.Text)">@L("Add a new item", "Tambah barang baru")</a></p>
+            }
+            else
+            {
+                <p>@L("Check the code, or search by name. If the item is new, ask an owner to add it.", "Periksa kodenya, atau cari dengan nama. Jika barangnya baru, minta pemilik menambahkannya.")</p>
+            }
+        </section>
+    }
+    else if (View.Similar.Count == 0)
+    {
+        <section class="tray">
+            <h2>@L("No items yet", "Belum ada barang")</h2>
+            @if (MayEdit)
+            {
+                <p>@L("Add an item with the unit you sell it in. Then add the box it arrives in.", "Tambah barang dengan satuan jualnya. Lalu tambahkan dus kedatangannya.")</p>
+                <p><a class="button primary" href="/b/@Shell.TenantId/catalog/new">@L("Add the first item", "Tambah barang pertama")</a></p>
+            }
+            else
+            {
+                <p>@L("An owner adds items here.", "Pemilik menambahkan barang di sini.")</p>
+            }
+        </section>
+    }
+    else
+    {
+        @if (View.Text is not null)
+        {
+            <p role="status">@L($"No exact match for {View.Text}. These are similar:", $"Tidak ada yang persis {View.Text}. Ini yang mirip:") <a href="/b/@Shell.TenantId/catalog">@L("Show all items", "Tampilkan semua barang")</a></p>
+        }
+        <ul class="rows items">
+            @foreach (var item in View.Similar)
+            {
+                <ItemLine Shell="Shell" Item="item" />
+            }
+        </ul>
+        @if (View.Text is not null && View.Similar.Count == Items.PageSize)
+        {
+            <p>@L($"Only the first {Items.PageSize} are shown. Type more of the name.", $"Hanya {Items.PageSize} pertama yang ditampilkan. Ketik nama yang lebih lengkap.")</p>
+        }
+        <p class="actions">
+            @if (MayEdit)
+            {
+                <a class="button primary" href="/b/@Shell.TenantId/catalog/new">@L("Add an item", "Tambah barang")</a>
+            }
+            @if (View.NextAfter is not null)
+            {
+                <a class="button secondary" href="/b/@Shell.TenantId/catalog?after=@Uri.EscapeDataString(View.NextAfter)">@L("More items", "Barang berikutnya")</a>
+            }
+        </p>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public FindView View { get; set; } = null!;
+
+    private bool MayEdit => Shell.Permissions.Contains(Permissions.ManageCatalog);
+}
