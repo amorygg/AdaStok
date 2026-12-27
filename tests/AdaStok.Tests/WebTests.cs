@@ -65,6 +65,24 @@ public sealed class SignInTests(TestDatabase db)
     }
 
     [Fact]
+    public async Task Setting_up_a_different_phone_needs_the_password_and_closes_the_business_until_it_is_done()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Ponsel");
+        var oldKey = ani.Key;
+        await ani.GoAsync("/account/two-step");
+        await ani.SubmitAsync("/account/two-step/replace", ("Password", "a wrong password"));
+        Assert.Contains("The password is wrong.", ani.Text);
+        await ani.SubmitAsync("/account/two-step/replace", ("Password", TestApp.Password));
+
+        await ani.GoAsync(business + "/today");
+        Assert.Equal("Two-step sign-in", ani.Heading);
+        await ani.TurnOnTwoStepAsync();
+        Assert.NotEqual(oldKey, ani.Key);
+        await ani.ClickAsync("I saved the codes. Continue");
+        Assert.Equal("Today", ani.Heading);
+    }
+
+    [Fact]
     public async Task Unknown_unconfirmed_and_wrong_sign_ins_read_the_same_and_five_misses_lock_the_account()
     {
         var waiting = app.Open();
@@ -197,6 +215,52 @@ public sealed class WorkspaceTests(TestDatabase db)
         await citra.GoAsync(business + "/today");
         Assert.Equal(HttpStatusCode.NotFound, citra.Status);
         Assert.DoesNotContain("Toko Undangan", citra.Text);
+    }
+
+    [Fact]
+    public async Task Every_button_on_people_and_sites_does_its_job()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Tombol");
+        string Action(string ending) => ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action")!).Last(a => a.EndsWith(ending));
+        string Option(string select, string text) => ani.Page.QuerySelectorAll(select + " option").Single(o => o.TextContent == text).GetAttribute("value")!;
+
+        await ani.GoAsync(business + "/sites");
+        await ani.SubmitAsync(business + "/sites", ("Code", "bdg"), ("Name", "Bandung"));
+        Assert.Contains("Site added.", ani.Text);
+        await ani.SubmitAsync(Action("/close"));
+        Assert.Contains("Site closed.", ani.Text);
+        await ani.SubmitAsync(Action("/reopen"));
+        Assert.Contains("Site reopened.", ani.Text);
+
+        await ani.GoAsync(business + "/people");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", "late@example.test"), ("Role", Option("#Role", "Buyer")), ("Site", "all"));
+        await ani.SubmitAsync(Action("/withdraw"));
+        Assert.Contains("Invitation withdrawn.", ani.Text);
+        Assert.DoesNotContain("late@example.test", ani.Text);
+
+        var citra = await app.SignedUpAsync("Citra");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", citra.Email), ("Role", Option("#Role", "Stock clerk")), ("Site", "all"));
+        await citra.GoAsync(app.Mail.LinkFor(citra.Email));
+        await citra.SubmitAsync(citra.Path);
+
+        // People are listed by name, so the last forms belong to Citra.
+        await ani.GoAsync(business + "/people");
+        await ani.SubmitAsync(Action("/roles"), ("Role", Option("#Role-1", "Buyer")), ("Site", Option("#Site-1", "BDG · Bandung")));
+        Assert.Contains("Role added.", ani.Text);
+        await citra.GoAsync(business + "/today");
+        Assert.Contains("Manages suppliers", citra.Text);
+        await ani.SubmitAsync(Action("/end"));
+        Assert.Contains("Role removed.", ani.Text);
+        await citra.GoAsync(business + "/today");
+        Assert.DoesNotContain("Manages suppliers", citra.Text);
+
+        await ani.SubmitAsync(Action("/suspend"));
+        await citra.GoAsync(business + "/today");
+        Assert.Equal(HttpStatusCode.NotFound, citra.Status);
+        await ani.SubmitAsync(Action("/restore"));
+        Assert.Contains("Access restored.", ani.Text);
+        await citra.GoAsync(business + "/today");
+        Assert.Equal("Today", citra.Heading);
     }
 
     [Fact]
