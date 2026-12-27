@@ -72,6 +72,8 @@
 
     private static (string Title, string Why, string Action, string Path) Text(string key) => key switch
     {
+        "add_items" => (L("Add what you sell", "Tambah barang yang Anda jual"), L("Start with a few items you sell every day, or bring in a spreadsheet.", "Mulai dengan beberapa barang yang dijual setiap hari, atau masukkan spreadsheet."), L("Open items", "Buka barang"), "catalog"),
+        "opening_count" => (L("Bring in your opening count", "Masukkan stok awal"), L("Count what is on the shelf, then import the sheet. You check every unclear row first.", "Hitung barang di rak, lalu impor lembarnya. Anda memeriksa setiap baris yang belum jelas dulu."), L("Import a count", "Impor hitungan"), "imports"),
         "review_settings" => (L("Check the settings", "Periksa pengaturan"), L("The template chose the starting features. Turn off what your shop does not use.", "Templat sudah memilih fitur awal. Matikan yang tidak dipakai toko Anda."), L("Open settings", "Buka pengaturan"), "settings"),
         "invite_staff" => (L("Invite your staff", "Undang petugas Anda"), L("Each person signs in with their own account, so every change shows who made it.", "Setiap orang masuk dengan akunnya sendiri, jadi setiap perubahan menunjukkan pelakunya."), L("Invite a person", "Undang orang"), "people"),
         "second_site" => (L("Add your second site", "Tambah lokasi kedua"), L("Transfers need a place to send from and a place to receive.", "Pemindahan barang memerlukan lokasi asal dan lokasi tujuan."), L("Add a site", "Tambah lokasi"), "sites"),

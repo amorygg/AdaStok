@@ -123,6 +123,15 @@ public sealed class Browser
     public async Task PostAsync(string action, IEnumerable<KeyValuePair<string, string>> fields) =>
         await ReadAsync(await _client.PostAsync(action, new FormUrlEncodedContent(fields)));
 
+    public async Task UploadAsync(string action, string fileName, string text, params (string Name, string Value)[] typed)
+    {
+        using var body = new MultipartFormDataContent { { new StringContent(text), "File", fileName } };
+        if (Page.QuerySelector($"form[action='{action}'] input[name=__RequestVerificationToken]")?.GetAttribute("value") is { } token)
+            body.Add(new StringContent(token), "__RequestVerificationToken");
+        foreach (var (name, value) in typed) body.Add(new StringContent(value), name);
+        await ReadAsync(await _client.PostAsync(action, body));
+    }
+
     public async Task SignInAsync(string password = TestApp.Password)
     {
         if (!Path.StartsWith("/sign-in")) await GoAsync("/sign-in");

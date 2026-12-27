@@ -1,0 +1,40 @@
+<Frame Shell="Shell" Title="@L("Opening counts", "Hitungan stok awal")">
+    <p>@L("Bring the stock you counted by hand into AdaStok from a spreadsheet. You check every unclear row before anything is saved.", "Masukkan stok yang sudah Anda hitung dari spreadsheet ke AdaStok. Anda memeriksa setiap baris yang belum jelas sebelum disimpan.")</p>
+    <p><a class="button primary" href="/b/@Shell.TenantId/imports/new">@L("Import a count", "Impor hitungan")</a></p>
+    @if (View.Jobs.Count > 0)
+    {
+        <ul class="rows">
+            @foreach (var job in View.Jobs)
+            {
+                <li>
+                    <span class="bin code">#@job.Number</span>
+                    <div class="grow">
+                        @if (job.State == ImportState.Discarded)
+                        {
+                            <span>@job.FileName</span>
+                        }
+                        else
+                        {
+                            <a href="/b/@Shell.TenantId/imports/@job.Id">@job.FileName</a>
+                        }
+                        <p class="hint">@L("Counted on", "Dihitung pada") @Day(job.CountedOn) · @job.AssignedTo</p>
+                    </div>
+                    <span class="state">@State(job.State)</span>
+                </li>
+            }
+        </ul>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public JobList View { get; set; } = null!;
+
+    private static string State(ImportState state) => state switch
+    {
+        ImportState.Mapping => L("Choose columns", "Pilih kolom"),
+        ImportState.Review => L("Being checked", "Sedang diperiksa"),
+        ImportState.Saved => L("Saved", "Tersimpan"),
+        _ => L("Discarded", "Dibuang"),
+    };
+}

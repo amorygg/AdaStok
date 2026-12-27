@@ -29,8 +29,8 @@ public sealed class SignInTests(TestDatabase db)
         Assert.Equal("Toko \"Ani\" <b>1</b>", ani.Page.QuerySelector(".station strong")!.TextContent);
         Assert.Contains("JKT · Main shop", ani.Text);
         // A single shop can be run by its owner alone, so nothing here is left as unfinished work.
-        Assert.Contains("Nothing needs your attention", ani.Text);
-        Assert.Equal(["Optional", "Optional"], ani.Page.QuerySelectorAll(".tasks .state").Select(s => s.TextContent));
+        Assert.Contains("Add what you sell", ani.Page.QuerySelector(".tray")!.TextContent);
+        Assert.Equal(["To do", "To do", "Optional", "Optional"], ani.Page.QuerySelectorAll(".tasks .state").Select(s => s.TextContent));
     }
 
     [Fact]
@@ -356,8 +356,10 @@ public sealed class SurfaceTests(TestDatabase db)
         foreach (var route in routes)
         {
             var path = Regex.Replace(route.Replace("{tenant:guid}", business[3..]).Replace("{change:regex(^(close|reopen)$)}", "close").Replace("{change:regex(^(suspend|restore)$)}", "suspend"),
-                @"\{\w+:guid\}", Guid.NewGuid().ToString()).Replace("{token}", "x.y");
-            await ani.PostAsync(path, [new("Name", "x"), new("formKey", Guid.NewGuid().ToString()), new("tenant", business[3..])]);
+                @"\{\w+:guid\}", Guid.NewGuid().ToString()).Replace("{row:int}", "2").Replace("{token}", "x.y");
+            // The page left over from the last answer has no form for this address, so no token is sent.
+            if (path.EndsWith("/imports/new")) await ani.UploadAsync(path, "a.csv", "Kode,Qty\nA,1", ("CountedOn", "2026-01-01"));
+            else await ani.PostAsync(path, [new("Name", "x"), new("formKey", Guid.NewGuid().ToString()), new("tenant", business[3..])]);
             Assert.True(ani.Status == HttpStatusCode.BadRequest, $"{route} answered {(int)ani.Status}");
             Assert.Equal("This form is out of date", ani.Heading);
         }
@@ -370,7 +372,7 @@ public sealed class SurfaceTests(TestDatabase db)
     {
         var stranger = app.Open();
         var tenant = Guid.NewGuid();
-        foreach (var path in new[] { "/businesses", "/businesses/new", "/account", "/account/two-step", $"/b/{tenant}", $"/b/{tenant}/today", $"/b/{tenant}/people", $"/b/{tenant}/sites", $"/b/{tenant}/settings", $"/b/{tenant}/settings/restore/1", $"/b/{tenant}/history" })
+        foreach (var path in new[] { "/businesses", "/businesses/new", "/account", "/account/two-step", $"/b/{tenant}", $"/b/{tenant}/today", $"/b/{tenant}/people", $"/b/{tenant}/sites", $"/b/{tenant}/settings", $"/b/{tenant}/settings/restore/1", $"/b/{tenant}/history", $"/b/{tenant}/catalog", $"/b/{tenant}/imports", $"/b/{tenant}/imports/{tenant}/problems.csv" })
         {
             await stranger.GoAsync(path);
             Assert.Equal("Sign in", stranger.Heading);
@@ -541,5 +543,105 @@ public sealed class CatalogPageTests(TestDatabase db)
         Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
         await citra.GoAsync(business + "/more");
         Assert.Equal(["Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
+    }
+}
+
+public sealed class ImportPageTests(TestDatabase db)
+{
+    private readonly TestApp app = db.App;
+
+    [Fact]
+    public async Task The_sample_file_is_resolved_and_saved_through_the_pages()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Impor");
+        foreach (var (code, name, pack) in new[] { ("AA-01", "Baterai AA", "12"), ("USB-01", "Kabel USB", ""), ("NOTE-01", "Buku catatan", "10") })
+        {
+            await ani.GoAsync(business + "/catalog/new");
+            await ani.SubmitAsync(business + "/catalog/new", ("Name", name), ("Code", code), ("PackLabel", pack == "" ? "" : "Box"), ("PackFactor", pack));
+        }
+        const string file = "SourceLine,Kode,Nama Barang,Gudang,Qty,Satuan\nA-01,AA-01,Baterai AA,JKT,10,\nA-02,USB-01,Kabel USB,JKT,8,pcs\nA-02,USB-01,Kabel USB,JKT,8,pcs\nA-03,NOTE-01,Buku catatan,JKT,3,box";
+        await ani.GoAsync(business + "/imports/new");
+        var day = ani.Page.QuerySelector("#CountedOn")!.GetAttribute("value")!;
+        await ani.UploadAsync(business + "/imports/new", "notes.pdf", file, ("CountedOn", day));
+        Assert.Contains("Choose a .csv or .xlsx file", ani.Text);
+        await ani.UploadAsync(business + "/imports/new", "opening-review.csv", file, ("CountedOn", day));
+        Assert.Equal("What is in each column?", ani.Heading);
+        var job = ani.Path;
+
+        await ani.SubmitAsync(job + "/columns", ("col_quantity", ""));
+        Assert.Contains("Choose the column that holds the quantity.", ani.Text);
+        await ani.SubmitAsync(job + "/columns", ("col_quantity", "4"));
+        Assert.Contains("4 rows: 1 ready, 0 left out, 3 to fix.", ani.Text);
+        Assert.Contains("The unit is missing. Choose what was counted.", ani.Text);
+        Assert.Null(ani.Page.QuerySelector($"form[action='{job}/save']"));
+
+        await ani.GoAsync(job + "/problems.csv");
+        Assert.Equal("text/csv", ani.Response.Content.Headers.ContentType!.MediaType);
+        Assert.Contains("Line A-02 appears more than once", ani.Text);
+
+        await ani.GoAsync(job);
+        var box = ani.Page.QuerySelectorAll("#pack-2 option").Single(o => o.TextContent.Contains("12")).GetAttribute("value")!;
+        await ani.SubmitAsync(job + "/rows/2", ("Decision", "Fix"), ("Pack", box), ("Note", " "));
+        Assert.Contains("Row 2 not saved", ani.Text);
+        await ani.SubmitAsync(job + "/rows/2", ("Decision", "Fix"), ("Pack", box), ("Note", "Counted again"));
+        await ani.SubmitAsync(job + "/rows/4", ("Decision", "Exclude"), ("Note", "Exported twice"));
+        Assert.Contains("4 rows: 3 ready, 1 left out, 0 to fix.", ani.Text);
+        Assert.Equal(["120 pieces", "30 pieces", "8 pieces"], ani.Page.QuerySelectorAll("tbody strong").Select(t => t.TextContent));
+
+        await ani.SubmitAsync(job + "/save");
+        Assert.Contains("Opening count saved.", ani.Text);
+        await ani.GoAsync(business + "/imports/new");
+        await ani.UploadAsync(business + "/imports/new", "copy.csv", file, ("CountedOn", day));
+        Assert.StartsWith(job, ani.Path);
+        Assert.Contains("This file was uploaded before.", ani.Text);
+        await ani.SubmitAsync(job + "/reopen", ("Reason", "Wrong shelf"));
+        Assert.Contains("Count reopened.", ani.Text);
+        await ani.SubmitAsync(job + "/rows/4", ("Decision", "Undo"));
+        Assert.Contains("2 to fix", ani.Text);
+        await ani.SubmitAsync(job + "/discard");
+        Assert.Contains("Discarded", ani.Text);
+    }
+
+    [Fact]
+    public async Task Unknown_items_and_places_are_added_from_the_page_and_a_formula_cannot_escape_into_the_download()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Baru");
+        await ani.GoAsync(business + "/imports/new");
+        await ani.UploadAsync(business + "/imports/new", "stok.csv", "Kode;Nama;Lokasi;Jumlah;Satuan\nX-1;Sabun;Rak depan;1.250;pcs\nX-2;=HYPERLINK(1);Rak depan;5;pcs",
+            ("CountedOn", ani.Page.QuerySelector("#CountedOn")!.GetAttribute("value")!));
+        var job = ani.Path;
+        await ani.SubmitAsync(job + "/columns");
+        await ani.GoAsync(job + "/problems.csv");
+        Assert.Contains("\"'=HYPERLINK(1)\"", await ani.Response.Content.ReadAsStringAsync());
+        await ani.GoAsync(job);
+        await ani.SubmitAsync(job + "/items");
+        Assert.Contains("Items added.", ani.Text);
+        await ani.SubmitAsync(job + "/sites", ("Site", ani.Page.QuerySelectorAll("#place-0 option").Last().GetAttribute("value")!));
+        Assert.Contains("1.250 pieces", ani.Text);
+        Assert.Contains("Every row is accounted for", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_second_owner_reads_the_draft_and_takes_it_over()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Serah");
+        var budi = await app.SignedUpAsync("Budi");
+        await ani.GoAsync(business + "/people");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", budi.Email), ("Role", ani.Page.QuerySelectorAll("#Role option").Single(o => o.TextContent == "Owner").GetAttribute("value")!), ("Site", "all"));
+        await budi.GoAsync(app.Mail.LinkFor(budi.Email));
+        await budi.SubmitAsync(budi.Path);
+        await budi.TurnOnTwoStepAsync();
+        await ani.GoAsync(business + "/imports/new");
+        await ani.UploadAsync(business + "/imports/new", "a.csv", "Kode,Qty,Satuan\nX,1,pcs", ("CountedOn", ani.Page.QuerySelector("#CountedOn")!.GetAttribute("value")!));
+        var job = ani.Path;
+        await ani.SubmitAsync(job + "/columns");
+
+        await budi.GoAsync(job);
+        Assert.Contains("Ani is working on this", budi.Text);
+        Assert.Null(budi.Page.QuerySelector($"form[action='{job}/discard']"));
+        await budi.SubmitAsync(job + "/take-over", ("Reason", "Ani went home"));
+        Assert.Contains("This import is yours now.", budi.Text);
+        await ani.GoAsync(job);
+        Assert.Contains("Budi is working on this", ani.Text);
     }
 }

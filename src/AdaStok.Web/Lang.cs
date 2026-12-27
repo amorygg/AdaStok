@@ -2,6 +2,7 @@ using System.Globalization;
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Catalog;
+using AdaStok.Core.Imports;
 using AdaStok.Core.Settings;
 
 namespace AdaStok.Web;
@@ -101,6 +102,41 @@ public static class Lang
         _ => key,
     };
 
+    public static string Day(DateOnly day) => day.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+
+    public static string Column(string key) => key switch
+    {
+        Columns.Code => L("Item code (required)", "Kode barang (wajib)"),
+        Columns.Name => L("Item name", "Nama barang"),
+        Columns.Quantity => L("Quantity counted (required)", "Jumlah dihitung (wajib)"),
+        Columns.Unit => L("Unit, for example pcs or box", "Satuan, misalnya pcs atau dus"),
+        Columns.PerPack => L("Units inside one pack", "Isi per kemasan"),
+        Columns.Site => L("Site or warehouse", "Lokasi atau gudang"),
+        Columns.Line => L("Line number or ID", "Nomor atau ID baris"),
+        _ => key,
+    };
+
+    public static string RowProblem(ReviewedRow row) => row.Problem switch
+    {
+        "code_missing" => L("The item code is empty.", "Kode barang kosong."),
+        "item_unknown" => L($"No item uses the code {row.Code}.", $"Tidak ada barang dengan kode {row.Code}."),
+        "item_archived" => L($"{row.Code} is archived. Restore it on the item page to count it.", $"{row.Code} diarsipkan. Aktifkan kembali di halaman barang untuk menghitungnya."),
+        "site_missing" => L("The site is empty.", "Lokasi kosong."),
+        "site_unknown" => L($"No open site is called {row.SiteText}.", $"Tidak ada lokasi buka bernama {row.SiteText}."),
+        "quantity_missing" => L("The quantity is empty. Empty means not counted, so write 0 if none were found.", "Jumlah kosong. Kosong berarti belum dihitung, jadi tulis 0 jika memang tidak ada."),
+        "quantity_unreadable" => L($"{row.QuantityText} is not a quantity in this file's number format.", $"{row.QuantityText} bukan jumlah dalam format angka berkas ini."),
+        "quantity_fraction" => L($"{row.QuantityText} {row.UnitText} would leave a fraction this item cannot have.", $"{row.QuantityText} {row.UnitText} menyisakan pecahan yang tidak mungkin untuk barang ini."),
+        "quantity_range" or "quantity_negative" => L("The quantity is out of range.", "Jumlah di luar batas."),
+        "unit_missing" => L("The unit is missing. Choose what was counted.", "Satuan belum ada. Pilih yang dihitung."),
+        "unit_unknown" => L($"{row.Item!.Code} has no pack called {row.UnitText}. Choose what was counted, or add the pack on the item page.", $"{row.Item!.Code} tidak punya kemasan {row.UnitText}. Pilih yang dihitung, atau tambahkan kemasannya di halaman barang."),
+        "unit_ambiguous" => L($"{row.Item!.Code} has more than one size of {row.UnitText}. Look at the pack and choose.", $"{row.Item!.Code} punya lebih dari satu isi untuk {row.UnitText}. Lihat kemasannya dan pilih."),
+        "pack_size_mismatch" => L($"{row.Item!.Code} has no pack with this size: {row.UnitText}.", $"{row.Item!.Code} tidak punya kemasan dengan isi ini: {row.UnitText}."),
+        "line_repeated" => L($"Line {row.Line} appears more than once. Leave out the copy.", $"Baris {row.Line} muncul lebih dari sekali. Keluarkan salinannya."),
+        "looks_repeated" => L("Another row says exactly the same. Was this counted separately?", "Ada baris lain yang sama persis. Apakah ini dihitung terpisah?"),
+        "formula" => L("This row contains a formula. Enter the counted value.", "Baris ini berisi rumus. Isi nilai yang dihitung."),
+        _ => "",
+    };
+
     public static string Setting(string field) => field.StartsWith("module:") ? Module(field[7..]) : field switch
     {
         nameof(BusinessSettings.Currency) => L("Currency", "Mata uang"),
@@ -151,6 +187,15 @@ public static class Lang
         "role.granted" => L("Gave a role", "Memberi peran"),
         "role.ended" => L("Removed a role", "Mencabut peran"),
         "settings.published" => L("Published settings", "Menerbitkan pengaturan"),
+        "import.started" => L("Uploaded an opening count", "Mengunggah hitungan stok awal"),
+        "import.row_fix" => L("Corrected an import row", "Memperbaiki baris impor"),
+        "import.row_exclude" => L("Left out import rows", "Mengeluarkan baris impor"),
+        "import.row_undo" => L("Undid a decision on an import row", "Membatalkan keputusan baris impor"),
+        "import.row_confirm" => L("Kept an equal import row", "Mempertahankan baris impor yang sama"),
+        "import.saved" => L("Saved an opening count", "Menyimpan stok awal"),
+        "import.reopened" => L("Reopened an opening count", "Membuka lagi stok awal"),
+        "import.discarded" => L("Discarded an import", "Membuang impor"),
+        "import.taken_over" => L("Took over an import", "Mengambil alih impor"),
         "item.added" => L("Added an item", "Menambah barang"),
         "item.renamed" => L("Changed item details", "Mengubah data barang"),
         "item.archived" => L("Archived an item", "Mengarsipkan barang"),
@@ -170,6 +215,12 @@ public static class Lang
         "site" => $"{L("Site", "Lokasi")}: {(value == "*" ? L("all sites", "semua lokasi") : value)}",
         "template" => $"{L("Template", "Templat")}: {Template(value)}",
         "name" => $"{L("Name", "Nama")}: {value}",
+        "row" => $"{L("Row", "Baris")}: {value}",
+        "rows" => $"{L("Rows", "Jumlah baris")}: {value}",
+        "positions" => $"{L("Opening quantities", "Jumlah stok awal")}: {value}",
+        "note" => $"{L("Reason", "Alasan")}: {value}",
+        "from" => $"{L("Taken from", "Diambil dari")}: {value}",
+        "version" => $"{L("Version", "Versi")}: {value}",
         "size" => $"{L("Contents", "Isi")}: {value.Replace(" > ", L(" to ", " menjadi "))}",
         "code" => $"{L("Code", "Kode")}: {value}",
         "unit" => $"{L("Counted in", "Dihitung dalam")}: {Unit(value)}",
@@ -222,6 +273,29 @@ public static class Lang
         "factor_fraction" => L("This size would leave a fraction that the item cannot be counted in. Enter a whole number, or allow fewer decimals.", "Isi ini menyisakan pecahan yang tidak bisa dihitung untuk barang ini. Isi angka bulat, atau kurangi desimalnya."),
         "factor_same" => L("The pack already has these contents.", "Isi kemasan ini memang sudah sebanyak itu."),
         "number_format" => error.Names is ["id-ID"] ? L("Write the number as 1250 or 1.250,5. This business uses a comma for decimals.", "Tulis angkanya seperti 1250 atau 1.250,5. Usaha ini memakai koma untuk desimal.") : L("Write the number as 1250 or 1,250.5. This business uses a point for decimals.", "Tulis angkanya seperti 1250 atau 1,250.5. Usaha ini memakai titik untuk desimal."),
+        "file_empty" => L("Choose a file with column names in the first row and at least one row below.", "Pilih berkas dengan nama kolom di baris pertama dan paling sedikit satu baris di bawahnya."),
+        "file_large" => L("This file is too large. The limit is 5 MB.", "Berkas ini terlalu besar. Batasnya 5 MB."),
+        "file_type" => L("Choose a .csv or .xlsx file. Save an older .xls file as .xlsx first.", "Pilih berkas .csv atau .xlsx. Simpan berkas .xls lama sebagai .xlsx dulu."),
+        "file_unreadable" => L("This file is damaged or incomplete. Open it in your spreadsheet program, save it again and retry.", "Berkas ini rusak atau tidak lengkap. Buka di program spreadsheet Anda, simpan lagi, lalu coba ulang."),
+        "file_macros" => L("This workbook contains macros. Save it as .xlsx or .csv and retry.", "Berkas ini berisi makro. Simpan sebagai .xlsx atau .csv lalu coba ulang."),
+        "file_rows" => L("This file has more than 10,000 rows. Split it, for example by site.", "Berkas ini punya lebih dari 10.000 baris. Bagi berkasnya, misalnya per lokasi."),
+        "file_columns" => L("This file has more than 40 columns. Keep only the columns you need.", "Berkas ini punya lebih dari 40 kolom. Sisakan kolom yang diperlukan saja."),
+        "file_text" => L("A cell in this file is longer than 500 characters.", "Ada sel di berkas ini yang lebih dari 500 karakter."),
+        "counted_on" => L("Choose the day of the count, up to one year ago and not in the future.", "Pilih tanggal hitungan, paling lama setahun lalu dan bukan di masa depan."),
+        "column_code" => L("Choose the column that holds the item code.", "Pilih kolom yang berisi kode barang."),
+        "column_quantity" => L("Choose the column that holds the quantity.", "Pilih kolom yang berisi jumlah."),
+        "column_site" => L("Choose the site column, or the one site where everything was counted.", "Pilih kolom lokasi, atau satu lokasi tempat semuanya dihitung."),
+        "column_unit" => L("Choose a unit column, or tick the box that says every quantity counts single units. Not both.", "Pilih kolom satuan, atau centang kotak bahwa semua jumlah dihitung per satuan. Jangan keduanya."),
+        "column_twice" => L("Each column can be used only once.", "Setiap kolom hanya bisa dipakai sekali."),
+        "note_required" => L("Write how you checked this, so others can follow it later.", "Tulis cara Anda memeriksanya, supaya orang lain bisa menelusurinya nanti."),
+        "note_long" => L("Keep the note under 300 characters.", "Catatan paling banyak 300 karakter."),
+        "fix_empty" => L("Choose or enter the corrected value.", "Pilih atau isi nilai yang benar."),
+        "quantity_range" => L("Enter a quantity of zero or more.", "Isi jumlah nol atau lebih."),
+        "unit_unknown" => L("Choose a pack of this item.", "Pilih kemasan dari barang ini."),
+        "import_unresolved" => L("Some rows still need a decision. Nothing was saved.", "Masih ada baris yang perlu diputuskan. Tidak ada yang tersimpan."),
+        "import_changed" => L("This import changed after you opened the page. Check the totals again.", "Impor ini berubah setelah Anda membuka halaman. Periksa totalnya lagi."),
+        "import_closed" => L("This import is already saved or discarded, so it was not changed.", "Impor ini sudah tersimpan atau dibuang, jadi tidak diubah."),
+        "import_held" => L($"{Names(error)} is working on this import. Take it over first.", $"{Names(error)} sedang mengerjakan impor ini. Ambil alih dulu."),
         "code_required" => L("Enter the code exactly as printed, up to 64 characters.", "Isi kode persis seperti yang tercetak, paling banyak 64 karakter."),
         "code_already_here" => L("This pack already has that code.", "Kemasan ini sudah punya kode itu."),
         "code_is_internal" => L($"This code is on a label made by your business for: {Names(error)}. It cannot mean two things.", $"Kode ini ada di label buatan usaha Anda untuk: {Names(error)}. Kode itu tidak boleh berarti dua hal."),

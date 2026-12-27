@@ -84,6 +84,11 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
             var setup = new List<SetupTask>();
             if (scope.Grants.Any(g => g.RoleKey == Roles.Owner))
             {
+                if (scope.Settings.Modules.Contains(Modules.Catalog))
+                {
+                    setup.Add(new("add_items", await scope.Db.Skus.AnyAsync(cancel)));
+                    setup.Add(new("opening_count", await scope.Db.OpeningPositions.AnyAsync(p => p.ReleasedAt == null, cancel)));
+                }
                 var needsReviewer = BusinessTemplate.Find(scope.Settings.Template) is { SuggestSeparateReviewer: true };
                 setup.Add(new("invite_staff", everyone.Select(g => g.MemberId).Distinct().Count() > 1, Optional: !needsReviewer));
                 if (scope.Settings.Modules.Contains(Modules.Transfers))

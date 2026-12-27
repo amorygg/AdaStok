@@ -1,0 +1,18 @@
+<Frame Shell="Shell" Title="@L("Import a count", "Impor hitungan")">
+    <Problem Error="Error" />
+    <form method="post" action="/b/@Shell.TenantId/imports/new" enctype="multipart/form-data">
+        <AntiforgeryToken />
+        <Field Name="File" Label="@L("Spreadsheet", "Spreadsheet")" Type="file" Hint="@L("A .csv or .xlsx file, up to 5 MB and 10,000 rows. The first row must hold the column names.", "Berkas .csv atau .xlsx, paling besar 5 MB dan 10.000 baris. Baris pertama harus berisi nama kolom.")" Error="Error" accept=".csv,.txt,.xlsx" required />
+        <Field Name="CountedOn" Label="@L("Day the stock was counted", "Tanggal stok dihitung")" Type="date" Value="@(CountedOn ?? Today.ToString("yyyy-MM-dd"))" max="@Today.ToString("yyyy-MM-dd")" Error="Error" required />
+        <p class="hint">@L("Use a count of what is on the shelf. A list of past orders or deliveries does not show what you have now.", "Gunakan hasil hitung barang di rak. Daftar pesanan atau pengiriman lama tidak menunjukkan stok sekarang.")</p>
+        <button class="primary">@L("Upload and choose columns", "Unggah dan pilih kolom")</button>
+    </form>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public string? CountedOn { get; set; }
+
+    private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Shell.TimeZone)).DateTime);
+}

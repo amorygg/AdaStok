@@ -1,0 +1,252 @@
+@{
+    var review = View.Review!;
+    var blocked = review.Blocked.ToList();
+    var decided = review.Rows.Where(r => r.Problem is null && r.Row.DecidedBy is not null).ToList();
+    var counted = review.Positions.Where(p => p.Saved is not null).ToList();
+    var places = blocked.Where(r => r.Problem == "site_unknown").GroupBy(r => ImportReview.Key(r.SiteText)).ToList();
+}
+<Frame Shell="Shell" Title="@L($"Opening count #{View.Job.Number}", $"Hitungan stok awal #{View.Job.Number}")">
+    <Done Code="@Done" />
+    <Problem Error="Error" Title="@(ErrorRow > 0 ? L($"Row {ErrorRow} not saved", $"Baris {ErrorRow} belum tersimpan") : null)" LinkToField="false" />
+    <p><strong>@View.Job.FileName</strong>, @L("counted on", "dihitung pada") @Day(View.Job.CountedOn)</p>
+    <p role="status">@L($"{review.Rows.Count} rows: {review.Ready} ready, {review.Excluded} left out, {blocked.Count} to fix.", $"{review.Rows.Count} baris: {review.Ready} siap, {review.Excluded} dikeluarkan, {blocked.Count} perlu diperbaiki.")</p>
+
+    @if (!View.Job.Mine)
+    {
+        <section class="tray">
+            <h2>@L($"{View.Job.AssignedTo} is working on this", $"{View.Job.AssignedTo} sedang mengerjakan ini")</h2>
+            <p>@L("You can read it. To change it, take it over. The history will show who had it and why.", "Anda bisa membacanya. Untuk mengubahnya, ambil alih dulu. Riwayat akan mencatat pemegang sebelumnya dan alasannya.")</p>
+            <form method="post" action="@Url("take-over")">
+                <AntiforgeryToken />
+                <Field Id="takeover" Name="Reason" Label="@L("Why are you taking over?", "Mengapa Anda mengambil alih?")" maxlength="300" required />
+                <button class="secondary">@L("Take over", "Ambil alih")</button>
+            </form>
+        </section>
+    }
+    else if (View.Job.State == ImportState.Saved)
+    {
+        <section class="tray">
+            <h2>@L("Opening count saved", "Stok awal tersimpan")</h2>
+            <p>@L("These quantities are fixed as the opening count. They become stock when the stock ledger is added to AdaStok. Until then you can still reopen this count.", "Jumlah ini sudah ditetapkan sebagai stok awal. Jumlah ini menjadi stok saat buku stok ditambahkan ke AdaStok. Sampai saat itu, hitungan ini masih bisa dibuka lagi.")</p>
+        </section>
+    }
+    else if (review.CanSave)
+    {
+        <section class="tray">
+            <h2>@L("Every row is accounted for", "Semua baris sudah jelas")</h2>
+            <p>@L("Compare the totals below with your count sheet. Saving fixes them as the opening count for each item and site.", "Bandingkan total di bawah dengan lembar hitungan Anda. Menyimpan akan menetapkannya sebagai stok awal untuk setiap barang dan lokasi.")</p>
+            <form method="post" action="@Url("save")">
+                <AntiforgeryToken />
+                <input type="hidden" name="Version" value="@View.Version" />
+                <button class="primary">@L($"Save {review.Positions.Count} opening quantities", $"Simpan {review.Positions.Count} jumlah stok awal")</button>
+            </form>
+        </section>
+    }
+
+    @if (counted.Count > 0)
+    {
+        <section class="problem">
+            <strong>@L("Some items already have an opening count", "Beberapa barang sudah punya stok awal")</strong>
+            <p>@L("An opening is counted once per item and site, so this file cannot add to it or replace it. A difference becomes a stock correction later.", "Stok awal dihitung sekali untuk setiap barang dan lokasi, jadi berkas ini tidak bisa menambah atau menggantinya. Selisihnya nanti menjadi koreksi stok.")</p>
+            <ul>
+                @foreach (var p in counted.Take(Shown))
+                {
+                    <li>@p.Site.Code · @p.Item.Code: @L("saved", "tersimpan") @Quantity(p.Saved!.Value, p.Item.BaseUnit, Shell.Locale), @L("this file", "berkas ini") @Quantity(p.Total, p.Item.BaseUnit, Shell.Locale) (@Difference(p))</li>
+                }
+            </ul>
+            @if (MayEdit)
+            {
+                <form method="post" action="@Url("skip-counted")">
+                    <AntiforgeryToken />
+                    <button class="secondary">@L("Leave these rows out", "Keluarkan baris-baris ini")</button>
+                </form>
+            }
+        </section>
+    }
+
+    @if (blocked.Count > 0)
+    {
+        <h2>@L("Rows to fix", "Baris yang perlu diperbaiki")</h2>
+        <p><a href="@Url("problems.csv")" download>@L("Download this list", "Unduh daftar ini")</a></p>
+        @if (MayEdit && View.MissingItems > 0)
+        {
+            <form method="post" action="@Url("items")">
+                <AntiforgeryToken />
+                <p>@L($"{View.MissingItems} codes are not in your item list.", $"{View.MissingItems} kode belum ada di daftar barang Anda.")</p>
+                <button class="secondary">@L($"Add {View.MissingItems} items, counted in pieces", $"Tambah {View.MissingItems} barang, dihitung per buah")</button>
+            </form>
+        }
+        @if (MayEdit)
+        {
+            @foreach (var (place, index) in places.Take(Shown).Select((p, i) => (p, i)))
+            {
+                <form method="post" action="@Url("sites")">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="Text" value="@place.Key" />
+                    <div class="field">
+                        <label for="place-@index">@L($"Which site is {place.First().SiteText}? ({place.Count()} rows)", $"Lokasi mana yang dimaksud {place.First().SiteText}? ({place.Count()} baris)")</label>
+                        <select id="place-@index" name="Site" required>
+                            <option value="">@L("Choose a site", "Pilih lokasi")</option>
+                            @foreach (var site in View.Sites) { <option value="@site.Id">@site.Code · @site.Name</option> }
+                        </select>
+                    </div>
+                    <button class="secondary">@L("Use this site", "Pakai lokasi ini")</button>
+                </form>
+            }
+        }
+        <ul class="rows fixes">
+            @foreach (var row in blocked.Take(Shown))
+            {
+                <li id="row-@row.Row.RowNo">
+                    <span class="bin code">@row.Row.RowNo</span>
+                    <div class="grow">
+                        <strong>@Lang.RowProblem(row)</strong>
+                        <p class="hint">@L("The file says:", "Isi berkas:") @FileText(row)</p>
+                    </div>
+                    @if (MayEdit)
+                    {
+                        <details open="@(ErrorRow == row.Row.RowNo || blocked.Count == 1)">
+                            <summary>@L("Decide", "Putuskan")<span class="unseen"> @L("row", "baris") @row.Row.RowNo</span></summary>
+                            <form method="post" action="@Url($"rows/{row.Row.RowNo}")">
+                                <AntiforgeryToken />
+                                @if (NeedsQuantity(row))
+                                {
+                                    <Field Id="@($"quantity-{row.Row.RowNo}")" Name="Quantity" Label="@L("Quantity counted", "Jumlah yang dihitung")" inputmode="decimal" autocomplete="off" />
+                                }
+                                @if (NeedsPack(row))
+                                {
+                                    <div class="field">
+                                        <label for="pack-@row.Row.RowNo">@L("What was counted?", "Yang dihitung satuan apa?")</label>
+                                        <select id="pack-@row.Row.RowNo" name="Pack">
+                                            <option value="">@L("Choose", "Pilih")</option>
+                                            @foreach (var pack in row.Item!.Packs) { <option value="@pack.Id">@PackText(pack, row)</option> }
+                                        </select>
+                                    </div>
+                                }
+                                @if (row.Problem is "site_missing" or "formula")
+                                {
+                                    <div class="field">
+                                        <label for="site-@row.Row.RowNo">@L("Site", "Lokasi")</label>
+                                        <select id="site-@row.Row.RowNo" name="Site">
+                                            <option value="">@L("Choose a site", "Pilih lokasi")</option>
+                                            @foreach (var site in View.Sites) { <option value="@site.Id">@site.Code · @site.Name</option> }
+                                        </select>
+                                    </div>
+                                }
+                                <Field Id="@($"note-{row.Row.RowNo}")" Name="Note" Label="@L("How did you check?", "Bagaimana Anda memeriksanya?")" Hint="@L("For example: counted again, or exported twice.", "Misalnya: dihitung ulang, atau terekspor dua kali.")" maxlength="300" required="@(row.Problem != "looks_repeated")" />
+                                <div class="actions">
+                                    @if (NeedsQuantity(row) || NeedsPack(row) || row.Problem is "site_missing")
+                                    {
+                                        <button class="secondary" name="Decision" value="Fix">@L("Save correction", "Simpan perbaikan")</button>
+                                    }
+                                    @if (row.Problem == "looks_repeated")
+                                    {
+                                        <button class="secondary" name="Decision" value="Confirm">@L("Counted separately, keep it", "Dihitung terpisah, pertahankan")</button>
+                                    }
+                                    <button class="danger" name="Decision" value="Exclude">@L("Leave this row out", "Keluarkan baris ini")</button>
+                                </div>
+                            </form>
+                        </details>
+                    }
+                </li>
+            }
+        </ul>
+        @if (blocked.Count > Shown) { <p>@L($"{blocked.Count - Shown} more rows appear as you fix these.", $"{blocked.Count - Shown} baris lagi muncul setelah ini diperbaiki.")</p> }
+    }
+
+    <h2>@L("Opening totals", "Total stok awal")</h2>
+    @if (review.Positions.Count == 0)
+    {
+        <p>@L("No row is ready yet.", "Belum ada baris yang siap.")</p>
+    }
+    else
+    {
+        <table>
+            <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Site", "Lokasi")</th><th scope="col">@L("Opening quantity", "Jumlah awal")</th><th scope="col">@L("From rows", "Dari baris")</th></tr></thead>
+            <tbody>
+                @foreach (var p in review.Positions.Take(Shown * 2))
+                {
+                    <tr>
+                        <th scope="row">@p.Item.Code <span class="hint">@p.Item.Name</span></th>
+                        <td data-label="@L("Site", "Lokasi")">@p.Site.Code</td>
+                        <td data-label="@L("Opening quantity", "Jumlah awal")"><strong>@Quantity(p.Total, p.Item.BaseUnit, Shell.Locale)</strong></td>
+                        <td data-label="@L("From rows", "Dari baris")">@string.Join(", ", p.RowNos.Take(20))@(p.RowNos.Count > 20 ? "…" : "")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (review.Positions.Count > Shown * 2) { <p>@L($"Showing {Shown * 2} of {review.Positions.Count}.", $"Menampilkan {Shown * 2} dari {review.Positions.Count}.")</p> }
+    }
+
+    @if (decided.Count > 0)
+    {
+        <h2>@L("Rows you decided on", "Baris yang sudah Anda putuskan")</h2>
+        <ul class="rows">
+            @foreach (var row in decided.Take(Shown))
+            {
+                <li>
+                    <span class="bin code">@row.Row.RowNo</span>
+                    <div class="grow">
+                        <strong>@(row.Row.Excluded ? L("Left out", "Dikeluarkan") : $"{row.Item!.Code}: {Quantity(row.Base!.Value, row.Item.BaseUnit, Shell.Locale)}")</strong>
+                        <p class="hint">@(row.Row.Note is null ? L("Kept as a separate count", "Dipertahankan sebagai hitungan terpisah") : row.Row.Note) · @row.Row.DecidedBy</p>
+                    </div>
+                    @if (MayEdit)
+                    {
+                        <form method="post" action="@Url($"rows/{row.Row.RowNo}")">
+                            <AntiforgeryToken />
+                            <button class="secondary" name="Decision" value="Undo" aria-label="@L($"Undo row {row.Row.RowNo}", $"Batalkan baris {row.Row.RowNo}")">@L("Undo", "Batalkan")</button>
+                        </form>
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    @if (MayEdit)
+    {
+        <p><a href="@Url("columns")">@L("Change the columns", "Ubah kolom")</a></p>
+        <form method="post" action="@Url("discard")">
+            <AntiforgeryToken />
+            <button class="danger">@L("Discard this import", "Buang impor ini")</button>
+        </form>
+    }
+    else if (View.Job is { Mine: true, State: ImportState.Saved })
+    {
+        <details class="more">
+            <summary>@L("Reopen this count", "Buka lagi hitungan ini")</summary>
+            <form method="post" action="@Url("reopen")">
+                <AntiforgeryToken />
+                <Field Name="Reason" Label="@L("What was wrong?", "Apa yang salah?")" maxlength="300" required />
+                <button class="secondary">@L("Reopen", "Buka lagi")</button>
+            </form>
+        </details>
+    }
+</Frame>
+
+@code {
+    private const int Shown = 50;
+
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public JobView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public int ErrorRow { get; set; }
+
+    private bool MayEdit => View.Job is { Mine: true, State: ImportState.Review };
+    private string Url(string path) => $"/b/{Shell.TenantId}/imports/{View.Job.Id}/{path}";
+
+    private static bool NeedsQuantity(ReviewedRow row) => row.Problem is "quantity_missing" or "quantity_unreadable" or "quantity_fraction" or "quantity_range" || row.Problem == "formula" && row.Row.Quantity is null;
+    private static bool NeedsPack(ReviewedRow row) => row.Item is not null && row.Problem is "unit_missing" or "unit_unknown" or "unit_ambiguous" or "pack_size_mismatch" or "quantity_fraction";
+
+    private string PackText(PackRef pack, ReviewedRow row) => pack.IsBase ? UnitChoice(pack.Label)
+        : $"{pack.Label} = {Quantity(pack.Factor, row.Item!.BaseUnit, Shell.Locale)}{(pack.Retired ? $" ({L("earlier size", "isi lama")})" : "")}";
+
+    private string FileText(ReviewedRow row) => string.Join(" · ", new[] { row.Code, row.Name, row.SiteText, row.QuantityText, row.UnitText }.Where(t => t.Length > 0));
+
+    private string Difference(PositionTotal p) => (p.Total - p.Saved!.Value) switch
+    {
+        0 => L("no difference", "tidak ada selisih"),
+        > 0 and var more => $"+{Numbers.Format(more, Shell.Locale)}",
+        var less => $"−{Numbers.Format(-less, Shell.Locale)}",
+    };
+}

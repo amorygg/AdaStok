@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
+using AdaStok.Infrastructure.Imports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -26,6 +27,9 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Sku> Skus => Set<Sku>();
     public DbSet<Pack> Packs => Set<Pack>();
     public DbSet<ItemCode> ItemCodes => Set<ItemCode>();
+    public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
+    public DbSet<ImportRow> ImportRows => Set<ImportRow>();
+    public DbSet<OpeningPosition> OpeningPositions => Set<OpeningPosition>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -109,6 +113,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne(x => x.Actor).WithMany().HasForeignKey(x => new { x.TenantId, x.ActorId }).OnDelete(DeleteBehavior.Restrict);
         });
         ConfigureCatalog(model);
+        ConfigureImports(model);
         SnakeCase.NameColumns(model);
     }
 
@@ -172,6 +177,49 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasIndex(x => new { x.TenantId, x.Code }, "one_internal_code").IsUnique().HasFilter("origin = 'internal'");
             b.HasIndex(x => new { x.TenantId, x.PackId, x.Code }).IsUnique().HasFilter("ended_at IS NULL").HasDatabaseName("one_open_code");
             b.HasIndex(x => new { x.TenantId, x.Code }, "scan_lookup").HasFilter("ended_at IS NULL");
+        });
+    }
+
+    private static void ConfigureImports(ModelBuilder model)
+    {
+        model.Entity<ImportJob>(b =>
+        {
+            Owned(b, "import_jobs");
+            b.ToTable(t => t.HasCheckConstraint("state_known", "state IN ('mapping','review','saved','discarded')"));
+            b.Property(x => x.FileName).HasMaxLength(200);
+            b.Property(x => x.SheetName).HasMaxLength(100);
+            b.Property(x => x.Fingerprint).HasMaxLength(64);
+            b.Property(x => x.State).HasConversion(v => SnakeCase.Of(v.ToString()), v => Enum.Parse<ImportState>(v, true)).HasMaxLength(20);
+            b.Property(x => x.Mapping).HasColumnType("jsonb").HasConversion(
+                v => JsonSerializer.Serialize(v, JsonSerializerOptions.Default), v => JsonSerializer.Deserialize<Core.Imports.ImportMapping>(v, JsonSerializerOptions.Default));
+            Json(b.Property(x => x.SiteNames));
+            b.HasOne(x => x.AssignedTo).WithMany().HasForeignKey(x => new { x.TenantId, x.AssignedToId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.Fingerprint }).IsUnique().HasFilter("state <> 'discarded'").HasDatabaseName("one_open_file");
+        });
+        model.Entity<ImportRow>(b =>
+        {
+            b.ToTable("import_rows", t => t.HasCheckConstraint("decision_has_reason", "NOT excluded OR note IS NOT NULL"));
+            b.HasKey(x => new { x.TenantId, x.JobId, x.RowNo });
+            b.Property(x => x.RowNo).ValueGeneratedNever();
+            b.Property(x => x.Kinds).HasMaxLength(40);
+            b.Property(x => x.Quantity).HasPrecision(20, 6);
+            b.Property(x => x.Note).HasMaxLength(300);
+            b.HasOne<ImportJob>().WithMany().HasForeignKey(x => new { x.TenantId, x.JobId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.DecidedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.DecidedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Pack>().WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Site>().WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<OpeningPosition>(b =>
+        {
+            Owned(b, "opening_positions");
+            b.ToTable(t => t.HasCheckConstraint("quantity_range", "quantity >= 0 AND quantity < 100000000000000"));
+            b.Property(x => x.Quantity).HasPrecision(20, 6);
+            b.HasOne(x => x.Job).WithMany().HasForeignKey(x => new { x.TenantId, x.JobId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Sku>().WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Site>().WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+            // Keyed by what was counted, not by the file, so an edited file can never add a second opening.
+            b.HasIndex(x => new { x.TenantId, x.SkuId, x.SiteId }).IsUnique().HasFilter("released_at IS NULL").HasDatabaseName("one_opening_per_position");
         });
     }
 

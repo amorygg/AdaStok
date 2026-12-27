@@ -40,7 +40,10 @@
             @if (MayEdit)
             {
                 <p>@L("Add an item with the unit you sell it in. Then add the box it arrives in.", "Tambah barang dengan satuan jualnya. Lalu tambahkan dus kedatangannya.")</p>
-                <p><a class="button primary" href="/b/@Shell.TenantId/catalog/new">@L("Add the first item", "Tambah barang pertama")</a></p>
+                <p class="actions">
+                    <a class="button primary" href="/b/@Shell.TenantId/catalog/new">@L("Add the first item", "Tambah barang pertama")</a>
+                    <a class="button secondary" href="/b/@Shell.TenantId/imports">@L("Start from a spreadsheet", "Mulai dari spreadsheet")</a>
+                </p>
             }
             else
             {
@@ -68,6 +71,7 @@
             @if (MayEdit)
             {
                 <a class="button primary" href="/b/@Shell.TenantId/catalog/new">@L("Add an item", "Tambah barang")</a>
+                <a class="button secondary" href="/b/@Shell.TenantId/imports">@L("Opening counts", "Hitungan stok awal")</a>
             }
             @if (View.NextAfter is not null)
             {

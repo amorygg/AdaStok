@@ -1,6 +1,7 @@
 using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
+using AdaStok.Infrastructure.Imports;
 using AdaStok.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,7 @@ public static class ServiceSetup
         services.AddSingleton<SettingsService>();
         services.AddSingleton<History>();
         services.AddSingleton<Items>();
+        services.AddSingleton<OpeningImports>();
         return services;
     }
 }

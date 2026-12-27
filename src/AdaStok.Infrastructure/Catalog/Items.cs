@@ -285,6 +285,16 @@ public sealed partial class Items(TenantGate gate)
             return sku is null ? Error.NotFound : await work(scope, sku);
         }, cancel);
 
+    internal static string? FirstBadCode(IEnumerable<string> codes) => codes.FirstOrDefault(c => !SkuFormat().IsMatch(c));
+
+    /// <summary>For an import, after the caller checked that the code is free and well formed.</summary>
+    internal static void AddCountedInPieces(TenantScope scope, string code, string name)
+    {
+        var product = new Product { TenantId = scope.TenantId, Id = Guid.CreateVersion7(), Name = name, CreatedAt = scope.Now };
+        scope.Db.Products.Add(product);
+        AddSku(scope, product, code, "piece", 0, new Dictionary<string, string>());
+    }
+
     private static async Task<Error?> CheckCodesAsync(TenantDb db, IReadOnlyList<string> codes, CancellationToken cancel)
     {
         if (codes.Any(c => !SkuFormat().IsMatch(c))) return Error.Invalid("sku_format", "Code");

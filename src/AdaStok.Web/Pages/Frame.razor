@@ -46,7 +46,8 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private string Url(string path) => $"/b/{Shell.TenantId}/{path}";
-    private bool IsHere(string path) => Http.Request.Path.StartsWithSegments(Url(path));
+    // Opening counts are reached from Items, so that tab stays marked.
+    private bool IsHere(string path) => Http.Request.Path.StartsWithSegments(Url(path)) || path == "catalog" && Http.Request.Path.StartsWithSegments(Url("imports"));
 
     private string SitesInReach() => Shell.Sites switch
     {

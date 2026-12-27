@@ -1,0 +1,62 @@
+<Frame Shell="Shell" Title="@L("What is in each column?", "Apa isi setiap kolom?")">
+    <Problem Error="Error" LinkToField="false" />
+    <p><strong>@View.Job.FileName</strong>@if (View.SheetName is not null) {<text>, @L("sheet", "lembar") @View.SheetName</text>}</p>
+    @if (View.IgnoredSheets.Count > 0)
+    {
+        <p class="note">@L("Only the first sheet is read. Not read:", "Hanya lembar pertama yang dibaca. Tidak dibaca:") @string.Join(", ", View.IgnoredSheets)</p>
+    }
+    <h2 id="sample">@L("The first rows of your file", "Baris pertama berkas Anda")</h2>
+    <div class="scroll" tabindex="0" role="region" aria-labelledby="sample">
+        <table class="sample">
+            <thead><tr><th scope="col">@L("Row", "Baris")</th>@foreach (var header in View.Headers) {<th scope="col">@(header.Length > 0 ? header : L("(no name)", "(tanpa nama)"))</th>}</tr></thead>
+            <tbody>
+                @foreach (var row in View.Sample)
+                {
+                    <tr><th scope="row">@row.RowNo</th>@foreach (var cell in row.Cells) {<td>@cell</td>}</tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <form method="post" action="/b/@Shell.TenantId/imports/@View.Job.Id/columns">
+        <AntiforgeryToken />
+        <div class="pair">
+            @foreach (var column in Columns.All)
+            {
+                <div class="field">
+                    <label for="col_@column">@Lang.Column(column)</label>
+                    <select id="col_@column" name="col_@column">
+                        <option value="">@L("Not in this file", "Tidak ada di berkas ini")</option>
+                        @for (var i = 0; i < View.Headers.Count; i++)
+                        {
+                            <option value="@i" selected="@(Mapping.Columns.TryGetValue(column, out var chosen) && chosen == i)">@(View.Headers[i].Length > 0 ? View.Headers[i] : $"{L("Column", "Kolom")} {i + 1}")</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="field">
+                <label for="SiteForAll">@L("If there is no site column, all rows are at", "Jika tidak ada kolom lokasi, semua baris berada di")</label>
+                <select id="SiteForAll" name="SiteForAll">
+                    <option value="">@L("The file has a site column", "Berkas punya kolom lokasi")</option>
+                    @foreach (var site in View.Sites)
+                    {
+                        <option value="@site.Id" selected="@(site.Id == Mapping.SiteForAll)">@site.Code · @site.Name</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <label class="choice"><input type="checkbox" name="AllInBase" value="on" checked="@Mapping.AllInBase" /><span>@L("The file has no unit column, because every quantity counts single units and never boxes", "Berkas tidak punya kolom satuan, karena semua jumlah dihitung per satuan dan bukan per dus")</span></label>
+        <Choice Name="Locale" Label="@L("How this file writes one thousand two hundred fifty and a half", "Cara berkas ini menulis seribu dua ratus lima puluh setengah")" Options="BusinessSettings.Locales" Value="@Mapping.Locale" Show="@(l => l == "id-ID" ? "1.250,5" : "1,250.5")" />
+        <button class="primary">@L("Check the rows", "Periksa baris")</button>
+    </form>
+    <form method="post" action="/b/@Shell.TenantId/imports/@View.Job.Id/discard">
+        <AntiforgeryToken />
+        <button class="danger">@L("Discard this import", "Buang impor ini")</button>
+    </form>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public JobView View { get; set; } = null!;
+    [Parameter] public ImportMapping Mapping { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+}
