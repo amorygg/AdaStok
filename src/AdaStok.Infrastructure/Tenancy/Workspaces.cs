@@ -1,0 +1,143 @@
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using AdaStok.Core;
+using AdaStok.Core.Access;
+using AdaStok.Core.Settings;
+using Microsoft.EntityFrameworkCore;
+
+namespace AdaStok.Infrastructure.Tenancy;
+
+public sealed record NewBusiness(Guid FormKey, string Name, string Template, string Currency, string TimeZone, string Locale, string SiteCode, string SiteName);
+
+public sealed record SetupTask(string Key, bool Done);
+
+public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
+
+public sealed class Workspaces(TenantGate gate, TimeProvider clock)
+{
+    public async Task<Outcome<Guid>> CreateAsync(Guid userId, string memberName, string email, NewBusiness form, CancellationToken cancel = default)
+    {
+        if (BusinessTemplate.Find(form.Template) is not { } template)
+            return Error.Invalid("unknown_template", nameof(form.Template));
+        if (string.IsNullOrWhiteSpace(form.Name) || form.Name.Trim().Length > 100)
+            return Error.Invalid("name_required", nameof(form.Name));
+        if (Sites.CheckCode(form.SiteCode) is { } badCode)
+            return badCode with { Field = nameof(form.SiteCode) };
+        if (string.IsNullOrWhiteSpace(form.SiteName) || form.SiteName.Trim().Length > 100)
+            return Error.Invalid("name_required", nameof(form.SiteName));
+        var settings = template.Start(form.Currency, form.TimeZone, form.Locale);
+        if (settings.Validate().FirstOrDefault() is { } invalid)
+            return invalid;
+
+        // Derived from the account, so a repeated submit finds its own business and a forged key cannot name someone else's.
+        var tenantId = new Guid(SHA256.HashData([.. userId.ToByteArray(), .. form.FormKey.ToByteArray()]).AsSpan(0, 16));
+        if ((await gate.WorkspacesAsync(userId, cancel)).Any(w => w.TenantId == tenantId))
+            return tenantId;
+
+        try
+        {
+            return await gate.CreateBusinessAsync<Guid>(tenantId, async db =>
+            {
+                var now = clock.GetUtcNow();
+                var member = new Membership { TenantId = tenantId, Id = Guid.CreateVersion7(), IdentityUserId = userId, DisplayName = memberName, Email = email, JoinedAt = now };
+                db.Businesses.Add(new Business { TenantId = tenantId, DisplayName = form.Name.Trim(), CreatedAt = now });
+                await db.SaveChangesAsync(cancel);
+
+                db.Memberships.Add(member);
+                db.Sites.Add(new Site { TenantId = tenantId, Id = Guid.CreateVersion7(), Code = Sites.CleanCode(form.SiteCode), Name = form.SiteName.Trim() });
+                foreach (var definition in Roles.Defaults)
+                {
+                    var role = new Role { TenantId = tenantId, Id = Guid.CreateVersion7(), Key = definition.Key };
+                    role.Permissions.AddRange(definition.Permissions.Select(p => new RolePermission { TenantId = tenantId, RoleId = role.Id, Permission = p }));
+                    db.Roles.Add(role);
+                    if (definition.Key == Roles.Owner)
+                        db.Assignments.Add(new Assignment { TenantId = tenantId, Id = Guid.CreateVersion7(), MemberId = member.Id, RoleId = role.Id, StartsAt = now });
+                }
+                db.SettingsVersions.Add(SettingsService.ToRow(settings, tenantId, 1, member.Id, now));
+                db.AuditEvents.Add(new AuditEvent
+                {
+                    TenantId = tenantId, ActorId = member.Id, Action = "business.created", Subject = form.Name.Trim(),
+                    Details = new() { ["template"] = template.Key }, RequestId = Guid.NewGuid(),
+                });
+                return tenantId;
+            }, cancel);
+        }
+        catch (DbUpdateException e) when (e.IsUniqueViolation())
+        {
+            // The same form was submitted twice at once. The other request created it.
+            return (await gate.WorkspacesAsync(userId, cancel)).Any(w => w.TenantId == tenantId) ? tenantId : Error.Conflict("try_again");
+        }
+    }
+
+    public Task<Visit<Today>> TodayAsync(Caller caller, Guid tenantId, Guid? siteId, CancellationToken cancel = default) =>
+        gate.RunAsync<Today>(caller, tenantId, Needs.Membership, async scope =>
+        {
+            var sites = await scope.Db.Sites.AsNoTracking().Where(s => s.Active).OrderBy(s => s.Code)
+                .Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel);
+            var visible = sites.Where(s => scope.Grants.Any(g => g.SiteId is null || g.SiteId == s.Id)).ToList();
+            var site = siteId is null ? visible.FirstOrDefault() : visible.FirstOrDefault(s => s.Id == siteId);
+            if (siteId is not null && site is null)
+                return Error.NotFound;
+
+            var everyone = await TenantGate.ActiveGrantsAsync(scope.Db, scope.Now, null, cancel);
+            var setup = new List<SetupTask>();
+            if (scope.Grants.Any(g => g.RoleKey == Roles.Owner))
+            {
+                setup.Add(new("review_settings", scope.Settings.Revision > 1));
+                setup.Add(new("invite_staff", everyone.Select(g => g.MemberId).Distinct().Count() > 1));
+                if (scope.Settings.Modules.Contains(Modules.Transfers))
+                    setup.Add(new("second_site", sites.Count > 1));
+                if (BusinessTemplate.Find(scope.Settings.Template) is { SuggestSeparateReviewer: true })
+                    setup.Add(new("separate_reviewer", scope.Settings.SeparateReviewer));
+            }
+            var managers = everyone.Where(g => g.Permissions.Contains(Permissions.ManageMembers)).Select(g => g.MemberName).Distinct().Order().ToList();
+            return new Today([.. scope.Grants.Select(g => g.RoleKey).Distinct()], setup, site, managers, scope.Now);
+        }, cancel);
+}
+
+public sealed record SitesView(IReadOnlyList<SiteView> Sites);
+
+public sealed partial class Sites(TenantGate gate)
+{
+    [GeneratedRegex("^[A-Z0-9-]{1,12}$")]
+    private static partial Regex CodeFormat();
+
+    internal static string CleanCode(string? code) => (code ?? "").Trim().ToUpperInvariant();
+    internal static Error? CheckCode(string? code) => CodeFormat().IsMatch(CleanCode(code)) ? null : Error.Invalid("site_code_format", "Code");
+
+    public Task<Visit<SitesView>> ListAsync(Caller caller, Guid tenantId, CancellationToken cancel = default) =>
+        gate.RunAsync<SitesView>(caller, tenantId, Needs.BusinessWide(Permissions.ManageSites), async scope =>
+            new SitesView(await scope.Db.Sites.AsNoTracking().OrderByDescending(s => s.Active).ThenBy(s => s.Code)
+                .Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel)), cancel);
+
+    public Task<Visit<Guid>> AddAsync(Caller caller, Guid tenantId, string? code, string? name, CancellationToken cancel = default) =>
+        gate.RunAsync<Guid>(caller, tenantId, Needs.ToChange(Permissions.ManageSites), async scope =>
+        {
+            if (CheckCode(code) is { } bad) return bad;
+            if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100) return Error.Invalid("name_required", "Name");
+            var clean = CleanCode(code);
+            if (await scope.Db.Sites.AnyAsync(s => s.Code == clean, cancel)) return Error.Conflict("site_code_taken", "Code");
+            var site = new Site { TenantId = tenantId, Id = Guid.CreateVersion7(), Code = clean, Name = name.Trim() };
+            scope.Db.Sites.Add(site);
+            scope.Audit("site.added", clean, ("name", site.Name));
+            return site.Id;
+        }, cancel);
+
+    public Task<Visit<bool>> SetActiveAsync(Caller caller, Guid tenantId, Guid siteId, bool active, CancellationToken cancel = default) =>
+        gate.RunAsync<bool>(caller, tenantId, Needs.ToChange(Permissions.ManageSites), async scope =>
+        {
+            var site = await scope.Db.Sites.SingleOrDefaultAsync(s => s.Id == siteId, cancel);
+            if (site is null) return Error.NotFound;
+            if (site.Active == active) return true;
+            if (!active && !await scope.Db.Sites.AnyAsync(s => s.Active && s.Id != siteId, cancel)) return Error.Conflict("last_site");
+            site.Active = active;
+            scope.Audit(active ? "site.reopened" : "site.closed", site.Code);
+            return true;
+        }, cancel);
+}
+
+internal static class DbErrors
+{
+    public static bool IsUniqueViolation(this DbUpdateException e) =>
+        e.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
+}

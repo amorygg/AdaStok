@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UserSecretsId>adastok-web</UserSecretsId>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.10.0" />
+    <ProjectReference Include="../AdaStok.Core/AdaStok.Core.csproj" />
+    <ProjectReference Include="../AdaStok.Infrastructure/AdaStok.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

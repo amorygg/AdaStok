@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AdaStok.Core/AdaStok.Core.csproj" />
+    <Project Path="src/AdaStok.Infrastructure/AdaStok.Infrastructure.csproj" />
+    <Project Path="src/AdaStok.Web/AdaStok.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AdaStok.Tests/AdaStok.Tests.csproj" />
+  </Folder>
+</Solution>

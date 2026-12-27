@@ -1,0 +1,39 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      ADASTOK_TEST_ADMIN: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=ci-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore AdaStok.slnx
+      - run: dotnet build AdaStok.slnx --no-restore -c Release
+      - name: Check that the migrations match the model
+        run: |
+          dotnet tool restore
+          for context in IdentityDb TenantDb; do
+            dotnet ef migrations has-pending-model-changes --context $context --project src/AdaStok.Infrastructure --startup-project src/AdaStok.Infrastructure --configuration Release --no-build
+          done
+      - run: dotnet test tests/AdaStok.Tests --no-build -c Release

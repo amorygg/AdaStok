@@ -1,0 +1,205 @@
+using System.Data;
+using AdaStok.Core;
+using AdaStok.Core.Access;
+using AdaStok.Core.Settings;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace AdaStok.Infrastructure.Tenancy;
+
+/// <summary>The signed-in account and whether this session passed two-step sign-in.</summary>
+public sealed record Caller(Guid UserId, bool SecondStep);
+
+public enum Reach { AnySite, Site, WholeBusiness }
+
+/// <summary>What an operation needs. AccessChange serializes changes to people, roles, sites and settings.</summary>
+public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySite, Guid? SiteId = null, bool AccessChange = false)
+{
+    public static readonly Needs Membership = new();
+    public static Needs BusinessWide(string permission) => new(permission, Reach.WholeBusiness);
+    public static Needs ToChange(string permission) => new(permission, Reach.WholeBusiness, AccessChange: true);
+}
+
+public sealed record SiteView(Guid Id, string Code, string Name, bool Active);
+
+/// <summary>What every business page shows around its content.</summary>
+public sealed record Shell(Guid TenantId, string BusinessName, string MemberName, string TimeZone, IReadOnlySet<string> Permissions, IReadOnlyList<SiteView> Sites);
+
+public sealed record Visit<T>(Shell? Shell, Outcome<T> Result);
+
+/// <summary>One authorized operation inside one business and one transaction.</summary>
+public sealed class TenantScope
+{
+    internal TenantScope(TenantDb db, Business business, Membership member, IReadOnlyList<Grant> grants, SettingsVersion settings, DateTimeOffset now) =>
+        (Db, Business, Member, Grants, Settings, Now) = (db, business, member, grants, settings, now);
+
+    public TenantDb Db { get; }
+    public Business Business { get; }
+    public Membership Member { get; }
+    public IReadOnlyList<Grant> Grants { get; }
+    public SettingsVersion Settings { get; }
+    public DateTimeOffset Now { get; }
+    public Guid TenantId => Business.TenantId;
+    public Guid RequestId { get; } = Guid.NewGuid();
+
+    public bool Can(string permission, Guid? siteId) =>
+        Grants.Any(g => g.Permissions.Contains(permission) && (g.SiteId is null || g.SiteId == siteId));
+
+    /// <summary>Adds to the same transaction, so a change and its record commit or fail together.</summary>
+    public void Audit(string action, string subject, params (string Key, string Value)[] details) =>
+        Db.AuditEvents.Add(new AuditEvent
+        {
+            TenantId = TenantId, ActorId = Member.Id, Action = action, Subject = subject,
+            Details = details.ToDictionary(d => d.Key, d => d.Value), RequestId = RequestId,
+        });
+}
+
+/// <summary>
+/// The only way into business data. Each call opens a fresh context, binds the business to that transaction,
+/// then re-reads membership, status and grants. Nothing is cached, so a suspension applies to the next operation.
+/// </summary>
+public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvider clock)
+{
+    private const int Attempts = 3;
+
+    public async Task<Visit<T>> RunAsync<T>(Caller caller, Guid tenantId, Needs needs, Func<TenantScope, Task<Outcome<T>>> work, CancellationToken cancel = default)
+    {
+        Shell? shell = null;
+        var result = await InBusinessAsync<T>(tenantId, needs.AccessChange, async (db, business) =>
+        {
+            shell = null;
+            // The share lock makes a concurrent suspension wait for this operation, or this operation see the suspension.
+            var member = await db.Memberships
+                .FromSql($"SELECT * FROM adastok.memberships WHERE tenant_id = {tenantId} AND identity_user_id = {caller.UserId} AND active FOR SHARE")
+                .AsNoTracking().SingleOrDefaultAsync(cancel);
+            if (member is null)
+                return Error.NotFound;
+
+            var now = clock.GetUtcNow();
+            var grants = await ActiveGrantsAsync(db, now, member.Id, cancel);
+            // Every owner session needs the second step, even to read. Nothing about the business is shown first.
+            if (grants.Any(g => g.RoleKey == Roles.Owner) && !caller.SecondStep)
+                return new Error(ErrorKind.SecondStepRequired, "second_step_required");
+
+            var settings = await CurrentSettingsAsync(db, cancel);
+            var scope = new TenantScope(db, business, member, grants, settings, now);
+            shell = await ShellAsync(scope, cancel);
+
+            if (business.Status is BusinessStatus.Suspended or BusinessStatus.Closed)
+                return new Error(ErrorKind.Forbidden, "business_closed");
+            if (needs.Permission is { } permission)
+            {
+                var allowed = needs.Reach switch
+                {
+                    Reach.WholeBusiness => scope.Can(permission, null),
+                    Reach.Site => shell.Sites.Any(s => s.Id == needs.SiteId) && scope.Can(permission, needs.SiteId),
+                    _ => grants.Any(g => g.Permissions.Contains(permission)),
+                };
+                if (!allowed)
+                    return new Error(ErrorKind.Forbidden, "permission_needed", permission, await ManagersAsync(db, now, cancel));
+                if (Permissions.Privileged.Contains(permission) && !caller.SecondStep)
+                    return new Error(ErrorKind.SecondStepRequired, "second_step_required");
+            }
+
+            var outcome = await work(scope);
+            if (!outcome.Ok || !needs.AccessChange)
+                return outcome;
+
+            await db.SaveChangesAsync(cancel);
+            return await CheckAccessAsync(db, now, cancel) is { } broken ? broken : outcome;
+        }, cancel);
+        return new(shell, result);
+    }
+
+    /// <summary>Runs work bound to one business without a membership check. Callers must prove their right another way.</summary>
+    internal async Task<Outcome<T>> InBusinessAsync<T>(Guid tenantId, bool lockBusiness, Func<TenantDb, Business, Task<Outcome<T>>> work, CancellationToken cancel)
+    {
+        return await RetryAsync(async db =>
+        {
+            await BindAsync(db, tenantId, cancel);
+            // Taken before any membership row, so two access changes queue here instead of deadlocking.
+            var query = lockBusiness
+                ? db.Businesses.FromSql($"SELECT * FROM adastok.businesses WHERE tenant_id = {tenantId} FOR NO KEY UPDATE")
+                : db.Businesses;
+            var business = await query.AsNoTracking().SingleOrDefaultAsync(cancel);
+            return business is null ? Error.NotFound : await work(db, business);
+        }, cancel);
+    }
+
+    internal async Task<Outcome<T>> CreateBusinessAsync<T>(Guid tenantId, Func<TenantDb, Task<Outcome<T>>> work, CancellationToken cancel) =>
+        await RetryAsync(async db =>
+        {
+            await BindAsync(db, tenantId, cancel);
+            return await work(db);
+        }, cancel);
+
+    /// <summary>Lists the active workspaces of one account. The row policy exposes only that account's own memberships.</summary>
+    public async Task<IReadOnlyList<(Guid TenantId, string Name)>> WorkspacesAsync(Guid userId, CancellationToken cancel = default)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancel);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancel);
+        await db.Database.ExecuteSqlAsync($"SELECT set_config('adastok.lookup_user', {userId.ToString()}, true)", cancel);
+        var rows = await db.Businesses.AsNoTracking().OrderBy(b => b.DisplayName).ThenBy(b => b.TenantId)
+            .Select(b => new { b.TenantId, b.DisplayName }).ToListAsync(cancel);
+        return [.. rows.Select(r => (r.TenantId, r.DisplayName))];
+    }
+
+    internal static async Task<Error?> CheckAccessAsync(TenantDb db, DateTimeOffset now, CancellationToken cancel) =>
+        AccessRules.Check(await ActiveGrantsAsync(db, now, null, cancel), (await CurrentSettingsAsync(db, cancel)).SeparateReviewer);
+
+    internal static Task<SettingsVersion> CurrentSettingsAsync(TenantDb db, CancellationToken cancel) =>
+        db.SettingsVersions.AsNoTracking().OrderByDescending(s => s.Revision).FirstAsync(cancel);
+
+    internal static async Task<IReadOnlyList<Grant>> ActiveGrantsAsync(TenantDb db, DateTimeOffset now, Guid? memberId, CancellationToken cancel)
+    {
+        var rows = await db.Assignments.AsNoTracking()
+            .Where(a => a.StartsAt <= now && (a.EndsAt == null || a.EndsAt > now) && a.Member.Active)
+            .Where(a => memberId == null || a.MemberId == memberId)
+            .Where(a => a.SiteId == null || db.Sites.Any(s => s.Id == a.SiteId && s.Active))
+            .Select(a => new { a.MemberId, a.Member.DisplayName, a.Role.Key, a.SiteId, Permissions = a.Role.Permissions.Select(p => p.Permission).ToList() })
+            .ToListAsync(cancel);
+        return [.. rows.Select(r => new Grant(r.MemberId, r.DisplayName, r.Key, r.SiteId, r.Permissions))];
+    }
+
+    private static async Task<IReadOnlyList<string>> ManagersAsync(TenantDb db, DateTimeOffset now, CancellationToken cancel) =>
+        [.. (await ActiveGrantsAsync(db, now, null, cancel)).Where(g => g.Permissions.Contains(Permissions.ManageMembers)).Select(g => g.MemberName).Distinct().Order()];
+
+    private static async Task<Shell> ShellAsync(TenantScope scope, CancellationToken cancel)
+    {
+        var everywhere = scope.Grants.Any(g => g.SiteId is null);
+        var ids = scope.Grants.Select(g => g.SiteId).OfType<Guid>().ToList();
+        var sites = await scope.Db.Sites.AsNoTracking().Where(s => s.Active && (everywhere || ids.Contains(s.Id)))
+            .OrderBy(s => s.Code).Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel);
+        return new(scope.TenantId, scope.Business.DisplayName, scope.Member.DisplayName, scope.Settings.TimeZone,
+            scope.Grants.SelectMany(g => g.Permissions).ToHashSet(), sites);
+    }
+
+    private static Task BindAsync(TenantDb db, Guid tenantId, CancellationToken cancel) =>
+        db.Database.ExecuteSqlAsync($"SELECT set_config('adastok.tenant_id', {tenantId.ToString()}, true)", cancel);
+
+    private async Task<Outcome<T>> RetryAsync<T>(Func<TenantDb, Task<Outcome<T>>> work, CancellationToken cancel)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            await using var db = await contexts.CreateDbContextAsync(cancel);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancel);
+            try
+            {
+                var outcome = await work(db);
+                if (!outcome.Ok)
+                    return outcome;
+                await db.SaveChangesAsync(cancel);
+                await transaction.CommitAsync(cancel);
+                return outcome;
+            }
+            catch (Exception e) when (attempt < Attempts && IsTransient(e))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(20 * attempt), cancel);
+            }
+        }
+    }
+
+    private static bool IsTransient(Exception e) =>
+        (e as PostgresException ?? e.InnerException as PostgresException)?.SqlState
+            is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure;
+}
