@@ -1,0 +1,21 @@
+<ReportFrame Shell="Shell" Key="@ReportService.Corrections.Key" Cover="View.Cover" NextAfter="@View.NextAfter" Hidden="View.Hidden" Empty="View.Rows.Count == 0">
+    <table>
+        <thead><tr><th scope="col">@L("What happened", "Yang terjadi")</th><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Change", "Perubahan")</th><th scope="col">@L("Who", "Siapa")</th></tr></thead>
+        <tbody>
+            @foreach (var row in View.Rows)
+            {
+                <tr>
+                    <th scope="row"><a href="/b/@Shell.TenantId/documents/@row.Document.Id">@Lang.Kind(row.Document.Kind) @row.Document.Number</a> @if (row.About is { } about) { <span class="hint">@L("About", "Tentang") @Lang.Kind(about.Kind).ToLowerInvariant() @about.Number</span> } <span class="hint">@row.Reason</span></th>
+                    <td data-label="@L("Item", "Barang")">@ItemLine.Name(row.Item) <span class="hint">@row.Item.Code</span></td>
+                    <td data-label="@L("Change", "Perubahan")"><strong>@Signed(row.Change, Shell.Locale) @Unit(row.Item.BaseUnit, Math.Abs(row.Change))</strong></td>
+                    <td data-label="@L("Who", "Siapa")">@(row.Found == row.Decided ? L($"{row.Decided}, alone", $"{row.Decided}, sendiri") : L($"{row.Found}, decided by {row.Decided}", $"{row.Found}, diputuskan {row.Decided}")) <span class="hint">@At(row.At, Shell.TimeZone)</span></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</ReportFrame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReportPage<CorrectionRow> View { get; set; } = null!;
+}

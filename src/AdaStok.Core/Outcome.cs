@@ -10,6 +10,12 @@ public sealed record Error(ErrorKind Kind, string Code, string? Field = null, IR
     public static Error Invalid(string code, string? field = null) => new(ErrorKind.Invalid, code, field);
 }
 
+/// <summary>For values the compiler does not convert by itself, such as interfaces and base classes.</summary>
+public static class Outcome
+{
+    public static Outcome<T> Of<T>(T value) => value;
+}
+
 public sealed class Outcome<T>
 {
     private readonly T? _value;

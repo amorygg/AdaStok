@@ -1,0 +1,22 @@
+<ReportFrame Shell="Shell" Key="@ReportService.Stock.Key" Cover="View.Cover" NextAfter="@View.NextAfter" Hidden="View.Hidden" Empty="View.Rows.Count == 0">
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Place", "Tempat")</th><th scope="col">@L("There", "Ada")</th><th scope="col">@L("Reserved", "Dipesan")</th><th scope="col">@L("Available", "Siap jual")</th></tr></thead>
+        <tbody>
+            @foreach (var row in View.Rows)
+            {
+                <tr>
+                    <th scope="row"><a href="/b/@Shell.TenantId/stock/@row.Item.Id?site=@View.Cover.Site.Id&place=@row.Place.Id">@ItemLine.Name(row.Item)</a> <span class="hint">@row.Item.Code</span></th>
+                    <td data-label="@L("Place", "Tempat")">@Lang.Place(row.Place)</td>
+                    <td data-label="@L("There", "Ada")">@Numbers.Format(row.OnHand, Shell.Locale)</td>
+                    <td data-label="@L("Reserved", "Dipesan")">@Numbers.Format(row.Reserved, Shell.Locale)</td>
+                    <td data-label="@L("Available", "Siap jual")"><strong>@Quantity(row.Available, row.Item.BaseUnit, Shell.Locale)</strong></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</ReportFrame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReportPage<PlaceRow> View { get; set; } = null!;
+}

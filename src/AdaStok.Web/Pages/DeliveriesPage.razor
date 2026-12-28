@@ -1,0 +1,29 @@
+<ReportFrame Shell="Shell" Key="@ReportService.Deliveries.Key" Cover="View.Cover" NextAfter="@View.NextAfter" Hidden="View.Hidden" Empty="View.Rows.Count == 0">
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Delivery", "Penerimaan")</th><th scope="col">@L("Result", "Hasil")</th><th scope="col">@L("Order", "Pembelian")</th></tr></thead>
+        <tbody>
+            @foreach (var row in View.Rows)
+            {
+                <tr>
+                    <th scope="row">@ItemLine.Name(row.Item) <span class="hint">@row.Item.Code · @Entry(row)</span></th>
+                    <td data-label="@L("Delivery", "Penerimaan")"><a href="/b/@Shell.TenantId/documents/@row.Document.Id">@row.Document.Number</a>@if (row.Cancelled) { <span class="state">@L("Cancelled", "Dibatalkan")</span> } <span class="hint">@row.Supplier · @(row.SlipNo ?? L("no slip", "tanpa surat jalan")) · @Day(row.Day) · @row.By</span></td>
+                    <td data-label="@L("Result", "Hasil")">@Result(row)</td>
+                    <td data-label="@L("Order", "Pembelian")">@if (row.OrderId is { } order) { <a href="/b/@Shell.TenantId/orders/@order">@row.Order</a> <span class="hint">@(row.Due is null or 0 ? L("nothing more due", "tidak ada yang ditunggu") : L($"{Quantity(row.Due.Value, row.Item.BaseUnit, Shell.Locale)} still due", $"{Quantity(row.Due.Value, row.Item.BaseUnit, Shell.Locale)} masih ditunggu"))</span> } else { @L("Bought without an order", "Dibeli tanpa pesanan") }</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</ReportFrame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReportPage<DeliveryRow> View { get; set; } = null!;
+
+    private string Entry(DeliveryRow row) => row.IsBase ? Quantity(row.Entered, row.Item.BaseUnit, Shell.Locale) : $"{Numbers.Format(row.Entered, Shell.Locale)} {row.Pack} × {Numbers.Format(row.Factor, Shell.Locale)}";
+    private string Result(DeliveryRow row) => row switch
+    {
+        { Refused: > 0 } => L($"{Quantity(row.Refused, row.Item.BaseUnit, Shell.Locale)} refused", $"{Quantity(row.Refused, row.Item.BaseUnit, Shell.Locale)} ditolak"),
+        { SetAside: > 0 } => L($"{Quantity(row.SetAside, row.Item.BaseUnit, Shell.Locale)} set aside", $"{Quantity(row.SetAside, row.Item.BaseUnit, Shell.Locale)} disisihkan"),
+        _ => L($"{Quantity(row.Accepted, row.Item.BaseUnit, Shell.Locale)} accepted", $"{Quantity(row.Accepted, row.Item.BaseUnit, Shell.Locale)} diterima"),
+    };
+}

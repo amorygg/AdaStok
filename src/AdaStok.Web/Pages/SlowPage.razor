@@ -1,0 +1,24 @@
+<ReportFrame Shell="Shell" Key="@ReportService.Slow.Key" Cover="View.Cover" NextAfter="@View.NextAfter" Hidden="View.Hidden" Empty="View.Rows.Count == 0">
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("On the shelf", "Di rak")</th><th scope="col">@L("Last sale", "Terakhir terjual")</th><th scope="col">@L("Last arrival", "Terakhir masuk")</th></tr></thead>
+        <tbody>
+            @foreach (var row in View.Rows)
+            {
+                <tr>
+                    <th scope="row"><a href="/b/@Shell.TenantId/stock/@row.Item.Id?site=@View.Cover.Site.Id">@ItemLine.Name(row.Item)</a> <span class="hint">@row.Item.Code</span></th>
+                    <td data-label="@L("On the shelf", "Di rak")"><strong>@Quantity(row.OnHand, row.Item.BaseUnit, Shell.Locale)</strong></td>
+                    <td data-label="@L("Last sale", "Terakhir terjual")">@When(row.LastSale, row.DaysSinceSale, L("Never sold here", "Belum pernah terjual di sini"))</td>
+                    <td data-label="@L("Last arrival", "Terakhir masuk")">@When(row.LastArrival, row.DaysSinceArrival, L("Not recorded", "Tidak tercatat"))</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="hint">@L("A new item that just arrived is also listed until its first sale. Compare both days before you decide.", "Barang yang baru masuk juga tercantum sampai penjualan pertamanya. Bandingkan kedua tanggal sebelum memutuskan.")</p>
+</ReportFrame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReportPage<SlowRow> View { get; set; } = null!;
+
+    private static string When(DateOnly? day, int? days, string never) => day is null ? never : days == 0 ? $"{Day(day.Value)}, {L("today", "hari ini")}" : $"{Day(day.Value)}, {(days == 1 ? L("1 day ago", "1 hari lalu") : L($"{days} days ago", $"{days} hari lalu"))}";
+}

@@ -1,0 +1,62 @@
+<Frame Shell="Shell" Title="@ReportText.Name(ReportText.Exceptions)">
+    <p>@ReportText.Question(ReportText.Exceptions)</p>
+    @if (View.Rows.Count == 0)
+    {
+        <p class="done" role="status">@L("Nothing waits too long.", "Tidak ada yang terlalu lama menunggu.")</p>
+    }
+    else
+    {
+        <ul class="rows">
+            @foreach (var row in View.Rows)
+            {
+                <li>
+                    <span class="bin code">@(row.SiteCode ?? L("All", "Semua"))</span>
+                    <div class="grow">
+                        @if (row.MayOpen) { <a href="/b/@Shell.TenantId/@Path(row)">@Text(row)</a> } else { <span>@Text(row)</span> }
+                        <p class="hint">@(row.Number.Length > 0 ? $"{row.Number} · " : "")@Since(row)</p>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    <p class="hint">@L("Checked", "Diperiksa") @At(View.CheckedAt, Shell.TimeZone). <a href="">@L("Check again", "Periksa lagi")</a></p>
+    <p><a href="/b/@Shell.TenantId/reports">@L("All reports", "Semua laporan")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ExceptionList View { get; set; } = null!;
+
+    private static string Path(ExceptionRow row) => row.Kind switch
+    {
+        ExceptionKind.SalesStopped or ExceptionKind.CountWaiting => $"counts/{row.Id}/review",
+        ExceptionKind.CountUnfinished => "counts",
+        ExceptionKind.TransferLate => $"transfers/{row.Id}",
+        ExceptionKind.DeliveryLate or ExceptionKind.OrderWaiting => $"orders/{row.Id}",
+        ExceptionKind.AsideWaiting => "set-aside",
+        ExceptionKind.ExchangeWaiting => $"exchanges/{row.Id}",
+        ExceptionKind.ImportOpen => $"imports/{row.Id}",
+        _ => $"drafts/{row.Id}",
+    };
+
+    private static string Text(ExceptionRow row) => row.Kind switch
+    {
+        ExceptionKind.SalesStopped => L($"Sales of {row.Detail} are stopped by a count", $"Penjualan {row.Detail} dihentikan hitungan"),
+        ExceptionKind.CountWaiting => L($"The count by {row.Detail} waits for approval", $"Hitungan {row.Detail} menunggu persetujuan"),
+        ExceptionKind.CountUnfinished => L($"{row.Detail} did not finish counting", $"{row.Detail} belum selesai menghitung"),
+        ExceptionKind.TransferLate => L($"Goods to {row.Detail} did not arrive", $"Barang ke {row.Detail} belum tiba"),
+        ExceptionKind.DeliveryLate => L($"The delivery from {row.Detail} is late", $"Kiriman dari {row.Detail} terlambat"),
+        ExceptionKind.OrderWaiting => L($"The order for {row.Detail} was not sent", $"Pembelian dari {row.Detail} belum dikirim"),
+        ExceptionKind.AsideWaiting => L($"{row.Detail} goods set aside have no decision", $"{row.Detail} barang yang disisihkan belum diputuskan"),
+        ExceptionKind.ExchangeWaiting => L($"A customer waits for {row.Detail}", $"Pelanggan menunggu {row.Detail}"),
+        ExceptionKind.ImportOpen => L($"The opening count {row.Detail} is not finished", $"Stok awal {row.Detail} belum selesai"),
+        _ => L($"{row.Detail} left a draft open", $"{row.Detail} meninggalkan draf terbuka"),
+    };
+
+    private static string Since(ExceptionRow row) => row.Days switch
+    {
+        <= 0 => L($"since {Day(row.Since)}", $"sejak {Day(row.Since)}"),
+        1 => L($"since {Day(row.Since)}, 1 day", $"sejak {Day(row.Since)}, 1 hari"),
+        _ => L($"since {Day(row.Since)}, {row.Days} days", $"sejak {Day(row.Since)}, {row.Days} hari"),
+    };
+}

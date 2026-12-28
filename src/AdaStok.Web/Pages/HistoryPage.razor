@@ -13,7 +13,7 @@
                 {
                     <tr>
                         <th scope="row">
-                            @AuditAction(entry.Action): @entry.Subject
+                            @AuditAction(entry.Action): @AuditSubject(entry.Action, entry.Subject)
                             @foreach (var (key, value) in entry.Details)
                             {
                                 <span class="hint">@AuditDetail(key, value)</span>

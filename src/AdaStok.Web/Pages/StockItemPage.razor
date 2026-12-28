@@ -100,6 +100,7 @@
             </tbody>
         </table>
     }
+    <p><a href="/b/@Shell.TenantId/reports/changes?item=@View.Item.Id&site=@View.Site.Id">@L("Changes in a period you choose", "Mutasi dalam periode pilihan Anda")</a></p>
     <p class="actions">
         @if (Older) { <a class="button secondary" href="@Url?site=@View.Site.Id&place=@View.Place.Place.Id">@L("Newest changes", "Perubahan terbaru")</a> }
         @if (View.NextBefore is { } next) { <a class="button secondary" href="@Url?site=@View.Site.Id&place=@View.Place.Place.Id&before=@next">@L("Older changes", "Perubahan lebih lama")</a> }

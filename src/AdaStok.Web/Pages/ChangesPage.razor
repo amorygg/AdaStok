@@ -1,0 +1,35 @@
+<ReportFrame Shell="Shell" Key="@ReportService.Changes.Key" Heading="@(View.Cover.Item is { } item ? L($"Changes: {ItemLine.Name(item)}", $"Mutasi: {ItemLine.Name(item)}") : null)" Cover="View.Cover" NextAfter="@View.NextAfter" Hidden="View.Hidden" Empty="View.Rows.Count == 0 && Total is null">
+    @if (Total is { } total)
+    {
+        <p><strong>@L($"{Quantity(total.Start, total.Item.BaseUnit, Shell.Locale)} at the start, {Quantity(total.End, total.Item.BaseUnit, Shell.Locale)} at the end.", $"{Quantity(total.Start, total.Item.BaseUnit, Shell.Locale)} di awal, {Quantity(total.End, total.Item.BaseUnit, Shell.Locale)} di akhir.")</strong></p>
+    }
+    @if (View.Rows.Count == 0)
+    {
+        <p>@L("Nothing changed in this period.", "Tidak ada perubahan dalam periode ini.")</p>
+    }
+    else
+    {
+        <table>
+            <thead><tr><th scope="col">@L("What happened", "Yang terjadi")</th>@if (View.Cover.Item is null) { <th scope="col">@L("Item", "Barang")</th> }<th scope="col">@L("Change", "Perubahan")</th><th scope="col">@L("Left there", "Sisa di sana")</th><th scope="col">@L("Who and when", "Siapa dan kapan")</th></tr></thead>
+            <tbody>
+                @foreach (var row in View.Rows)
+                {
+                    <tr>
+                        <th scope="row"><a href="/b/@Shell.TenantId/documents/@row.Document.Id">@Lang.Kind(row.Document.Kind) @row.Document.Number</a> <span class="hint">@string.Join(" · ", new[] { row.Party, WorkText.Reason(row.Document.Kind, row.Reason) }.Where(t => !string.IsNullOrEmpty(t)))</span></th>
+                        @if (View.Cover.Item is null) { <td data-label="@L("Item", "Barang")">@ItemLine.Name(row.Item) <span class="hint">@row.Item.Code</span></td> }
+                        <td data-label="@L("Change", "Perubahan")"><strong>@Signed(row.Change, Shell.Locale) @Unit(row.Item.BaseUnit, Math.Abs(row.Change))</strong></td>
+                        <td data-label="@L("Left there", "Sisa di sana")">@Numbers.Format(row.After, Shell.Locale) <span class="hint">@Lang.Place(row.Place)</span></td>
+                        <td data-label="@L("Who and when", "Siapa dan kapan")">@row.By, @At(row.At, Shell.TimeZone)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</ReportFrame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReportPage<ChangeRow> View { get; set; } = null!;
+    /// <summary>The same item and days on the statement. Set only when the page is about one item.</summary>
+    [Parameter] public StatementRow? Total { get; set; }
+}

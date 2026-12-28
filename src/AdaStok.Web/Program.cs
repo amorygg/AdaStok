@@ -75,6 +75,9 @@ services.AddRateLimiter(options =>
     options.AddPolicy(Accounts.AttemptLimit, http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy(ReportPages.DownloadLimit, http => RateLimitPartition.GetConcurrencyLimiter(
+        http.Request.RouteValues["tenant"]?.ToString()?.ToLowerInvariant() ?? "unknown",
+        _ => new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 4 }));
 });
 services.Configure<RequestLocalizationOptions>(options =>
 {
@@ -136,6 +139,7 @@ app.MapMoves();
 app.MapOrders();
 app.MapReturns();
 app.MapReorder();
+app.MapReports();
 app.Run();
 
 public partial class Program;

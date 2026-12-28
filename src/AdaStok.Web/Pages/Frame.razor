@@ -79,6 +79,7 @@
 
     internal static IEnumerable<(string Path, string Label)> Management(Shell shell)
     {
+        if (shell.Permissions.Contains(Permissions.ReadStock)) yield return ("reports", L("Reports", "Laporan"));
         if (shell.Permissions.Contains(Permissions.ManagePurchasing)) yield return ("suppliers", L("Suppliers", "Pemasok"));
         if (shell.Permissions.Contains(Permissions.ManageMembers)) yield return ("people", L("People", "Orang"));
         if (shell.Permissions.Contains(Permissions.ManageSites)) yield return ("sites", L("Sites", "Lokasi"));

@@ -3,6 +3,7 @@ using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Imports;
 using AdaStok.Infrastructure.Purchasing;
+using AdaStok.Infrastructure.Reports;
 using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -38,6 +39,8 @@ public static class ServiceSetup
         services.AddSingleton<Returns>();
         services.AddSingleton<Suppliers>();
         services.AddSingleton<Reorder>();
+        services.AddSingleton<ReportService>();
+        services.AddSingleton<Exceptions>();
         return services;
     }
 }

@@ -318,6 +318,7 @@ public static class Lang
         "import.taken_over" => L("Took over an import", "Mengambil alih impor"),
         "item.added" => L("Added an item", "Menambah barang"),
         "item.renamed" => L("Changed item details", "Mengubah data barang"),
+        "report.downloaded" => L("Downloaded a report", "Mengunduh laporan"),
         "item.described" => L("Changed extra details", "Mengubah isian tambahan"),
         "field.added" => L("Added an extra field", "Menambah data tambahan"),
         "field.changed" => L("Changed an extra field", "Mengubah data tambahan"),
@@ -333,6 +334,8 @@ public static class Lang
         "code.ended" => L("Stopped using a code", "Berhenti memakai kode"),
         _ => action,
     };
+
+    public static string AuditSubject(string action, string subject) => action == "report.downloaded" ? ReportText.Name(subject) : subject;
 
     public static string AuditDetail(string key, string value) => key switch
     {
@@ -359,6 +362,8 @@ public static class Lang
         "promised" => $"{L("Promised", "Dijanjikan")}: {value}",
         "amount" => $"{L("Units", "Satuan")}: {value}",
         "until" => $"{L("Day", "Hari")}: {string.Join(L(" to ", " menjadi "), value.Split(" > ").Select(d => Day(DateOnly.ParseExact(d, "yyyy-MM-dd"))))}",
+        "period" => $"{L("Days", "Hari")}: {string.Join(L(" to ", " sampai "), value.Split(" > ").Select(d => Day(DateOnly.ParseExact(d, "yyyy-MM-dd"))))}",
+        "find" => $"{L("Search", "Pencarian")}: {value}",
         "required" => value == "on" ? L("Must be filled in", "Wajib diisi") : L("Optional", "Opsional"),
         _ when key.StartsWith(ExtraFields.Prefix) && value.Split('\n') is [var was, var now] =>
             $"{key[ExtraFields.Prefix.Length..]}: {(was.Length == 0 ? "" : $"{YesNo(was)} {L("to", "menjadi")} ")}{(now.Length == 0 ? L("empty", "kosong") : YesNo(now))}",

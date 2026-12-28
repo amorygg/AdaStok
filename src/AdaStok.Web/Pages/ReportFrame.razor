@@ -1,0 +1,84 @@
+@* The parts every report shares: what it answers, the filters, what they really cover, and the download. *@
+<Frame Shell="Shell" Site="Cover.Site" Title="@Title">
+    <p>@ReportText.Question(Key)</p>
+    <p class="note" role="status">
+        @(Cover.Sites.Count > 1 ? $"{Cover.Site.Name}. " : "")@(Key == ReportService.Slow.Key ? $"{ReportText.Idle(Cover.Days)}. " : "")@(ReportText.HasPeriod(Key) ? $"{ReportText.Period(Cover)}. " : "")@(Cover.Find is null ? "" : L($"Only {Cover.Find}. ", $"Hanya {Cover.Find}. "))@L("Read at", "Dibaca pada") @At(Cover.MadeAt, Shell.TimeZone).
+        @(Hidden > 0 ? ReportText.Hidden(Hidden) : "")
+    </p>
+    <details class="more">
+        <summary>@(Cover.Item is not null || Key == ReportService.Slow.Key ? L("Change what is shown", "Ubah yang ditampilkan") : ReportText.HasPeriod(Key) ? L("Choose other days or items", "Pilih hari atau barang lain") : L("Choose other items", "Pilih barang lain"))</summary>
+        <form class="filters" method="get" action="@Url" role="search" aria-label="@L("Filters", "Saringan")">
+            @if (Cover.Item is { } item) { <input type="hidden" name="item" value="@item.Id" /> }
+            @if (Cover.Sites.Count > 1)
+            {
+                <div class="field">
+                    <label for="site">@L("Site", "Lokasi")</label>
+                    <select id="site" name="site">@foreach (var site in Cover.Sites) { <option value="@site.Id" selected="@(site.Id == Cover.Site.Id)">@site.Code · @site.Name</option> }</select>
+                </div>
+            }
+            @if (ReportText.HasPeriod(Key))
+            {
+                <Field Name="from" Label="@L("From", "Dari")" Type="date" Value="@($"{Cover.From:yyyy-MM-dd}")" />
+                <Field Name="to" Label="@L("Up to and including", "Sampai dengan")" Type="date" Value="@($"{Cover.To:yyyy-MM-dd}")" />
+            }
+            @if (Key == ReportService.Slow.Key)
+            {
+                <Choice Name="days" Label="@L("Show", "Tampilkan")" Options="@ReportService.IdleChoices.Select(d => $"{d}").ToList()" Value="@($"{Cover.Days}")" Show="d => ReportText.Idle(int.Parse(d))" />
+            }
+            @if (Cover.Item is null)
+            {
+                <Field Name="find" Label="@(Key == ReportService.Deliveries.Key ? L("Item, supplier or slip number", "Barang, pemasok, atau nomor surat jalan") : L("Item code or name", "Kode atau nama barang"))" Value="@Cover.Find" autocomplete="off" maxlength="100" />
+            }
+            <button class="secondary">@L("Show", "Tampilkan")</button>
+        </form>
+    </details>
+    @if (Empty)
+    {
+        <p>@(Older ? L("There are no more rows.", "Tidak ada baris lagi.") : L("Nothing matches these filters.", "Tidak ada yang cocok dengan saringan ini."))</p>
+    }
+    else
+    {
+        @ChildContent
+    }
+    <div class="actions">
+        @if (Older) { <a class="button secondary" href="@(Url + Query(null))">@L("Back to the first rows", "Kembali ke baris pertama")</a> }
+        @if (NextAfter is not null) { <a class="button secondary" href="@(Url + Query(NextAfter))">@L("More rows", "Baris berikutnya")</a> }
+        @if (Cover.MayDownload && !(Empty && !Older))
+        {
+            <form method="post" action="@Url/download">
+                <AntiforgeryToken />
+                @foreach (var (name, value) in Filters()) { <input type="hidden" name="@name" value="@value" /> }
+                <button class="secondary">@L("Download all rows as a spreadsheet", "Unduh semua baris sebagai spreadsheet")</button>
+            </form>
+        }
+    </div>
+    <p><a href="/b/@Shell.TenantId/reports">@L("All reports", "Semua laporan")</a></p>
+</Frame>
+
+@code {
+    [CascadingParameter] public HttpContext Http { get; set; } = null!;
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
+    [Parameter, EditorRequired] public string Key { get; set; } = "";
+    [Parameter, EditorRequired] public ReportCover Cover { get; set; } = null!;
+    [Parameter] public string? Heading { get; set; }
+    [Parameter] public string? NextAfter { get; set; }
+    [Parameter] public int Hidden { get; set; }
+    [Parameter] public bool Empty { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Title => Heading ?? ReportText.Name(Key);
+    private string Url => $"/b/{Shell.TenantId}/reports/{Key}";
+    private bool Older => !string.IsNullOrEmpty(Http.Request.Query["after"]);
+
+    /// <summary>What the page really shows, not what was typed, so the file covers the same days.</summary>
+    private IEnumerable<(string Name, string Value)> Filters()
+    {
+        yield return ("site", $"{Cover.Site.Id}");
+        if (ReportText.HasPeriod(Key)) { yield return ("from", $"{Cover.From:yyyy-MM-dd}"); yield return ("to", $"{Cover.To:yyyy-MM-dd}"); }
+        if (Key == ReportService.Slow.Key) yield return ("days", $"{Cover.Days}");
+        if (Cover.Find is { } find) yield return ("find", find);
+        if (Cover.Item is { } item) yield return ("item", $"{item.Id}");
+    }
+
+    private string Query(string? after) => "?" + string.Join('&', Filters().Append(("after", after ?? "")).Where(f => f.Item2.Length > 0).Select(f => $"{f.Item1}={Uri.EscapeDataString(f.Item2)}"));
+}

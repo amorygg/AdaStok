@@ -604,7 +604,7 @@ public sealed class CatalogPageTests(TestDatabase db)
         await citra.GoAsync(business + "/catalog/new");
         Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
         await citra.GoAsync(business + "/more");
-        Assert.Equal(["Items", "Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
+        Assert.Equal(["Items", "Reports", "Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
     }
 }
 
@@ -1234,6 +1234,53 @@ public sealed class WorkPageTests(TestDatabase db)
         Assert.Contains("On an order that is not sent yet:", ani.Text);
         await ani.ClickAsync("PO-0001");
         Assert.Equal("Order PO-0001", ani.Heading);
+    }
+
+    [Fact]
+    public async Task A_number_is_followed_through_the_reports_and_taken_along_as_a_file()
+    {
+        var (ani, business) = await ShopAsync("Toko Laporan");
+        await ani.GoAsync(business + "/receive");
+        await ani.SubmitAsync(business + "/receive", ("Supplier", "Toko Sumber"), ("SlipNo", "SJ-1"));
+        await ani.SubmitAsync(ani.Path + "/scan", ("Text", "001200"));
+        await ani.SubmitAsync(ani.Path.Split('?')[0] + "/quantities", (ani.Page.QuerySelector(".lines input[name^='q-']")!.GetAttribute("name")!, "3"), ("Next", "review"));
+        await ani.SubmitAsync(ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").First(a => a.EndsWith("/confirm")));
+        await ani.GoAsync(business + "/more");
+        await ani.ClickAsync("Reports");
+        await ani.ClickAsync("Stock statement");
+        Assert.Equal("36 pieces", ani.Page.QuerySelector("tbody tr td:last-child")!.TextContent);
+        await ani.ClickAsync("Baterai AA");
+        Assert.Equal("Changes: Baterai AA", ani.Heading);
+        Assert.Contains("0 pieces at the start, 36 pieces at the end.", ani.Text);
+        Assert.Contains("+36 pieces", ani.Text);
+        await ani.SubmitAsync(ani.Path.Split('?')[0] + "/download");
+        Assert.Equal((HttpStatusCode.OK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true), (ani.Status, ani.Response.Content.Headers.ContentType!.MediaType, ani.Response.Headers.CacheControl!.NoStore));
+        Assert.Matches("^every-change-jkt-.*xlsx$", ani.Response.Content.Headers.ContentDisposition!.FileNameStar);
+        await ani.GoAsync(business + "/history");
+        Assert.Contains("Downloaded a report: Every change", ani.Text);
+        Assert.Contains("Item: AA-01", ani.Text);
+
+        // An unreadable filter shows the usual period and says so. Nothing found is said in words.
+        await ani.GoAsync(business + "/reports/statement?from=kemarin&find=tidakada");
+        Assert.Contains("Only tidakada.", ani.Text);
+        Assert.Contains("Nothing matches these filters.", ani.Text);
+        foreach (var report in new[] { "stock", "slow", "deliveries", "corrections", "changes", "exceptions" })
+        {
+            await ani.GoAsync($"{business}/reports/{report}");
+            Assert.Equal(HttpStatusCode.OK, ani.Status);
+        }
+
+        var sari = await app.SignedUpAsync("Sari");
+        await ani.GoAsync(business + "/people");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", sari.Email), ("Role", ani.Page.QuerySelectorAll("#Role option").Single(o => o.TextContent == "Stock clerk").GetAttribute("value")!), ("Site", "all"));
+        await sari.GoAsync(app.Mail.LinkFor(sari.Email));
+        await sari.SubmitAsync(sari.Path);
+        await sari.GoAsync(business + "/reports/stock");
+        Assert.Contains("36 pieces", sari.Text);
+        Assert.DoesNotContain("Download", sari.Text);
+        var token = sari.Page.QuerySelector("input[name=__RequestVerificationToken]")!.GetAttribute("value")!;
+        await sari.PostAsync(business + "/reports/stock/download", [new("__RequestVerificationToken", token)]);
+        Assert.Equal(HttpStatusCode.Forbidden, sari.Status);
     }
 
     [Fact]

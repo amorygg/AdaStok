@@ -7,6 +7,7 @@ using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Imports;
 using AdaStok.Infrastructure.Purchasing;
+using AdaStok.Infrastructure.Reports;
 using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using AdaStok.Tests;
@@ -38,6 +39,8 @@ public sealed class TestDatabase : IAsyncLifetime
     public SettingsService Settings => _services.GetRequiredService<SettingsService>();
     public History History => _services.GetRequiredService<History>();
     public Items Items => _services.GetRequiredService<Items>();
+    public ReportService Reports => _services.GetRequiredService<ReportService>();
+    public Exceptions Exceptions => _services.GetRequiredService<Exceptions>();
     public Fields Fields => _services.GetRequiredService<Fields>();
     public OpeningImports Imports => _services.GetRequiredService<OpeningImports>();
     public StockViews Stock => _services.GetRequiredService<StockViews>();

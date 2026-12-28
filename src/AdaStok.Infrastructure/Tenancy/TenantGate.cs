@@ -13,8 +13,11 @@ public sealed record Caller(Guid UserId, bool SecondStep);
 
 public enum Reach { AnySite, Site, WholeBusiness }
 
-/// <summary>What an operation needs. AccessChange serializes changes to people, roles, sites and settings.</summary>
-public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySite, Guid? SiteId = null, bool AccessChange = false, string? Module = null)
+/// <summary>
+/// What an operation needs. AccessChange serializes changes to people, roles, sites and settings. Snapshot reads everything
+/// as of one moment, for files that must add up while others keep working.
+/// </summary>
+public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySite, Guid? SiteId = null, bool AccessChange = false, string? Module = null, bool Snapshot = false)
 {
     public static readonly Needs Membership = new();
     public static Needs BusinessWide(string permission) => new(permission, Reach.WholeBusiness);
@@ -96,10 +99,8 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
                     Reach.Site => shell.Sites.Any(s => s.Id == needs.SiteId) && scope.Can(permission, needs.SiteId),
                     _ => grants.Any(g => g.Permissions.Contains(permission)),
                 };
-                if (!allowed)
-                    return new Error(ErrorKind.Forbidden, "permission_needed", permission, await ManagersAsync(db, now, cancel));
-                if (Permissions.Privileged.Contains(permission) && !caller.SecondStep)
-                    return new Error(ErrorKind.SecondStepRequired, "second_step_required");
+                if (await RefuseAsync(scope, permission, allowed, caller, cancel) is { } refused)
+                    return refused;
             }
 
             if (needs.Module is { } module && !settings.Modules.Contains(module))
@@ -111,12 +112,19 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
 
             await db.SaveChangesAsync(cancel);
             return await CheckAccessAsync(db, now, cancel) is { } broken ? broken : outcome;
-        }, cancel);
+        }, cancel, needs.Snapshot);
         return new(shell, result);
     }
 
+    /// <summary>For a second permission that depends on what the operation found, such as downloading a report of one site.</summary>
+    internal Task<Error?> RefuseAsync(TenantScope scope, string permission, Guid? siteId, Caller caller, CancellationToken cancel) => RefuseAsync(scope, permission, scope.Can(permission, siteId), caller, cancel);
+
+    private static async Task<Error?> RefuseAsync(TenantScope scope, string permission, bool allowed, Caller caller, CancellationToken cancel) =>
+        !allowed ? new Error(ErrorKind.Forbidden, "permission_needed", permission, await ManagersAsync(scope.Db, scope.Now, cancel))
+        : Permissions.Privileged.Contains(permission) && !caller.SecondStep ? new Error(ErrorKind.SecondStepRequired, "second_step_required") : null;
+
     /// <summary>Runs work bound to one business without a membership check. Callers must prove their right another way.</summary>
-    internal async Task<Outcome<T>> InBusinessAsync<T>(Guid tenantId, bool lockBusiness, Func<TenantDb, Business, Task<Outcome<T>>> work, CancellationToken cancel)
+    internal async Task<Outcome<T>> InBusinessAsync<T>(Guid tenantId, bool lockBusiness, Func<TenantDb, Business, Task<Outcome<T>>> work, CancellationToken cancel, bool snapshot = false)
     {
         return await RetryAsync(async db =>
         {
@@ -127,7 +135,7 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
                 : db.Businesses;
             var business = await query.AsNoTracking().SingleOrDefaultAsync(cancel);
             return business is null ? Error.NotFound : await work(db, business);
-        }, cancel);
+        }, cancel, snapshot);
     }
 
     /// <summary>
@@ -206,12 +214,12 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
     private static Task BindAsync(TenantDb db, Guid tenantId, CancellationToken cancel) =>
         db.Database.ExecuteSqlAsync($"SELECT set_config('adastok.tenant_id', {tenantId.ToString()}, true)", cancel);
 
-    private async Task<Outcome<T>> RetryAsync<T>(Func<TenantDb, Task<Outcome<T>>> work, CancellationToken cancel)
+    private async Task<Outcome<T>> RetryAsync<T>(Func<TenantDb, Task<Outcome<T>>> work, CancellationToken cancel, bool snapshot = false)
     {
         for (var attempt = 1; ; attempt++)
         {
             await using var db = await contexts.CreateDbContextAsync(cancel);
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancel);
+            await using var transaction = await db.Database.BeginTransactionAsync(snapshot ? IsolationLevel.RepeatableRead : IsolationLevel.ReadCommitted, cancel);
             try
             {
                 var outcome = await work(db);

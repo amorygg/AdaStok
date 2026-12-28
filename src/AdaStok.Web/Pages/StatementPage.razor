@@ -1,0 +1,31 @@
+<ReportFrame Shell="Shell" Key="@ReportService.Statement.Key" Cover="View.Cover" NextAfter="@View.NextAfter" Hidden="View.Hidden" Empty="View.Rows.Count == 0">
+    <table class="sums">
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Start", "Awal")</th>@foreach (var (title, _) in Columns) { <th scope="col">@title</th> }<th scope="col">@L("End", "Akhir")</th></tr></thead>
+        <tbody>
+            @foreach (var row in View.Rows)
+            {
+                <tr>
+                    <th scope="row"><a href="/b/@Shell.TenantId/reports/changes?site=@View.Cover.Site.Id&from=@($"{View.Cover.From:yyyy-MM-dd}")&to=@($"{View.Cover.To:yyyy-MM-dd}")&item=@row.Item.Id">@ItemLine.Name(row.Item)</a> <span class="hint">@row.Item.Code</span></th>
+                    <td data-label="@L("Start", "Awal")">@Numbers.Format(row.Start, Shell.Locale)</td>
+                    @foreach (var (title, value) in Columns)
+                    {
+                        <td data-label="@title">@(value(row) is var change && change == 0 ? "0" : Signed(change, Shell.Locale))</td>
+                    }
+                    <td data-label="@L("End", "Akhir")"><strong>@Quantity(row.End, row.Item.BaseUnit, Shell.Locale)</strong></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="hint">@L("Start plus every change is the end. An opening count is shown as received. A cancelled document counts back in the same column.", "Awal ditambah semua perubahan sama dengan akhir. Stok awal ditampilkan sebagai masuk. Dokumen yang dibatalkan dihitung balik di kolom yang sama.")</p>
+</ReportFrame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReportPage<StatementRow> View { get; set; } = null!;
+
+    /// <summary>A column that is zero for every row says nothing, so it is left out on the page. The file has all of them.</summary>
+    private IEnumerable<(string Title, Func<StatementRow, decimal> Value)> Columns => new (string Title, Func<StatementRow, decimal> Value)[]
+    {
+        (ReportText.Received, r => r.Received), (ReportText.Out, r => r.Out), (ReportText.Returned, r => r.Returned), (ReportText.Moved, r => r.Moved), (ReportText.Corrected, r => r.Corrected),
+    }.Where(c => View.Rows.Any(r => c.Value(r) != 0));
+}

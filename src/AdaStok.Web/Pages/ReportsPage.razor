@@ -1,0 +1,26 @@
+<Frame Shell="Shell" Title="@L("Reports", "Laporan")">
+    <ul class="rows">
+        @foreach (var key in ReportText.All)
+        {
+            <li>
+                <div class="grow">
+                    <a class="link" href="/b/@Shell.TenantId/reports/@key">@ReportText.Name(key)</a>
+                    <p class="hint">@ReportText.Question(key)</p>
+                </div>
+            </li>
+        }
+        @if (Shell.Permissions.Contains(Permissions.ReadAudit))
+        {
+            <li>
+                <div class="grow">
+                    <a class="link" href="/b/@Shell.TenantId/history">@L("History", "Riwayat")</a>
+                    <p class="hint">@L("Who changed items, people, sites or settings?", "Siapa yang mengubah barang, orang, lokasi, atau pengaturan?")</p>
+                </div>
+            </li>
+        }
+    </ul>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+}
