@@ -131,6 +131,7 @@ app.MapStock();
 app.MapWork();
 app.MapCounts();
 app.MapReservations();
+app.MapMoves();
 app.Run();
 
 public partial class Program;

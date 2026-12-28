@@ -33,6 +33,14 @@ internal static class Reply
         new(Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!), user.HasClaim("amr", "mfa"));
 
     public static Guid Id(this IFormCollection form, string name) => Guid.TryParse(form[name], out var id) ? id : Guid.Empty;
+    /// <summary>Reads a value that names a site, or a site and a place in it.</summary>
+    public static (Guid Site, Guid? Place) Where(this IFormCollection form, string name) => form[name].ToString().Split('/') switch
+    {
+        [var site, var place] when Guid.TryParse(site, out var s) && Guid.TryParse(place, out var p) => (s, p),
+        [var site] when Guid.TryParse(site, out var s) => (s, null),
+        _ => (Guid.Empty, null),
+    };
+
     public static DateOnly? Day(this IFormCollection form, string name) => DateOnly.TryParseExact(form[name], "yyyy-MM-dd", out var day) ? day : null;
     public static int Number(this IFormCollection form, string name) => int.TryParse(form[name], out var number) ? number : 0;
 

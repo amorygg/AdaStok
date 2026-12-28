@@ -1,0 +1,102 @@
+@{ var open = View.Lines.Any(l => l.OnTheWay > 0); var cancelled = View.Lines.All(l => l.Sent == 0); }
+<Frame Shell="Shell" Title="@($"{L("Transfer", "Pengiriman")} {View.Number}")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="@(Error?.Field is "LossReason" or "CancelReason")" />
+    <section class="tray">
+        <h2>@L($"{View.From.Name} to {View.To.Name}", $"{View.From.Name} ke {View.To.Name}")</h2>
+        <p>
+            @if (cancelled) { @L("This transfer was cancelled. The goods are back on the sender's shelf.", "Pengiriman ini dibatalkan. Barang kembali ke rak pengirim.") }
+            else if (!open) { @L("Finished. Every piece is accounted for.", "Selesai. Semua barang sudah jelas.") }
+            else if (View.Late) { @L($"Late. It was expected on {Day(View.Due)}. Ask the other site or the driver before you decide.", $"Terlambat. Perkiraan tiba {Day(View.Due)}. Tanyakan ke lokasi lain atau pengemudi sebelum memutuskan.") }
+            else { @L($"On the way. Expected on {Day(View.Due)}.", $"Dalam perjalanan. Perkiraan tiba {Day(View.Due)}.") }
+        </p>
+        @if (View.MayReceive)
+        {
+            @Receive(View.To, L("Receive the goods", "Terima barang"), "primary")
+        }
+    </section>
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Sent", "Dikirim")</th><th scope="col">@L("Arrived", "Tiba")</th><th scope="col">@L("Other", "Lainnya")</th><th scope="col">@L("Still on the way", "Masih di perjalanan")</th></tr></thead>
+        <tbody>
+            @foreach (var line in View.Lines)
+            {
+                <tr>
+                    <th scope="row"><a href="/b/@Shell.TenantId/stock/@line.Item.Id">@ItemLine.Name(line.Item)</a> <span class="hint">@line.Item.Code</span></th>
+                    <td data-label="@L("Sent", "Dikirim")">@Quantity(line.Sent, line.Item.BaseUnit, Shell.Locale)</td>
+                    <td data-label="@L("Arrived", "Tiba")">@Numbers.Format(line.Arrived, Shell.Locale)</td>
+                    <td data-label="@L("Other", "Lainnya")">@Other(line)</td>
+                    <td data-label="@L("Still on the way", "Masih di perjalanan")"><strong>@Numbers.Format(line.OnTheWay, Shell.Locale)</strong></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (View.MayTakeBack)
+    {
+        <details class="more">
+            <summary>@L("The goods came back", "Barangnya kembali")</summary>
+            <p>@L($"Count what came back to {View.From.Name}. It goes on the shelf there again.", $"Hitung yang kembali ke {View.From.Name}. Barang masuk lagi ke rak di sana.")</p>
+            @Receive(View.From, L("Count what came back", "Hitung yang kembali"), "secondary")
+        </details>
+    }
+    @if (View.MayWriteOff)
+    {
+        <details class="more" open="@(Error?.Field == "LossReason")">
+            <summary>@L("The rest is lost", "Sisanya hilang")</summary>
+            <form method="post" action="@Url("write-off")">
+                <AntiforgeryToken />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <p>@L("This writes off everything still on the way:", "Ini menghapus semua yang masih di perjalanan:") <strong>@string.Join(", ", View.Lines.Where(l => l.OnTheWay > 0).Select(l => $"{Quantity(l.OnTheWay, l.Item.BaseUnit, Shell.Locale)} {ItemLine.Name(l.Item)}"))</strong>. @(View.OwnWork ? L("You handled this transfer yourself, so it is recorded as your own decision without a second person.", "Anda sendiri yang menangani pengiriman ini, jadi dicatat sebagai keputusan Anda sendiri tanpa orang kedua.") : "")</p>
+                <Field Name="LossReason" Label="@L("What did you find out?", "Apa hasil pencariannya?")" Error="Error" maxlength="300" required />
+                <button class="danger">@L("Write off the rest", "Hapus sisanya")</button>
+            </form>
+        </details>
+    }
+    else if (open && View.OwnWork && Shell.Permissions.Contains(Permissions.ApproveAdjustment) && !View.MayWriteOff)
+    {
+        <p class="note">@L("You sent or received part of this transfer, so someone else who can approve corrections has to decide about missing goods.", "Anda ikut mengirim atau menerima pengiriman ini, jadi orang lain yang bisa menyetujui koreksi harus memutuskan barang yang hilang.")</p>
+    }
+    @if (View.MayCancel)
+    {
+        <details class="more" open="@(Error?.Field == "CancelReason")">
+            <summary>@L("Cancel this transfer", "Batalkan pengiriman ini")</summary>
+            <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/cancel">
+                <AntiforgeryToken />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <p>@L("Only when the goods never left. Both documents stay in the history.", "Hanya jika barang belum pernah berangkat. Kedua dokumen tetap ada di riwayat.")</p>
+                <Field Name="CancelReason" Label="@L("What was wrong?", "Apa yang salah?")" Error="Error" maxlength="300" required />
+                <button class="danger">@L("Cancel this transfer", "Batalkan pengiriman ini")</button>
+            </form>
+        </details>
+    }
+    <h2>@L("What happened", "Yang terjadi")</h2>
+    <dl class="facts">
+        <div><dt>@At(View.SentAt, Shell.TimeZone)</dt><dd>@L($"Sent by {View.SentBy}", $"Dikirim oleh {View.SentBy}")@(View.Note is null ? "" : $". {View.Note}")</dd></div>
+    </dl>
+    <Related Shell="Shell" Events="View.Events" />
+    <p><a href="/b/@Shell.TenantId/moves">@L("All moves and transfers", "Semua pemindahan")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public TransferView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+
+    private string Url(string path) => $"/b/{Shell.TenantId}/transfers/{View.Id}/{path}";
+
+    private string Other(TransferLine line)
+    {
+        var parts = new List<string>();
+        if (line.Damaged > 0) parts.Add(L($"{Numbers.Format(line.Damaged, Shell.Locale)} damaged", $"{Numbers.Format(line.Damaged, Shell.Locale)} rusak"));
+        if (line.CameBack > 0) parts.Add(L($"{Numbers.Format(line.CameBack, Shell.Locale)} came back", $"{Numbers.Format(line.CameBack, Shell.Locale)} kembali"));
+        if (line.Lost > 0) parts.Add(L($"{Numbers.Format(line.Lost, Shell.Locale)} written off", $"{Numbers.Format(line.Lost, Shell.Locale)} dihapus"));
+        return parts.Count > 0 ? string.Join(", ", parts) : "0";
+    }
+
+    private RenderFragment Receive(SiteView site, string label, string look) =>
+        @<form method="post" action="@Url("receive")">
+            <AntiforgeryToken />
+            <PlaceField Name="At" Sites="@([site])" Places="View.Shelves" Label="@L("Put them on which shelf?", "Disimpan di rak mana?")" />
+            <button class="@look">@label</button>
+        </form>;
+}

@@ -30,7 +30,7 @@
                     <td data-label="@L("Reserved at first", "Dipesan di awal")">@Quantity(line.Quantity, line.Item.BaseUnit, Shell.Locale)</td>
                     <td data-label="@L("Handed over", "Diserahkan")">@Numbers.Format(line.HandedOver, Shell.Locale)</td>
                     <td data-label="@L("Given back", "Dilepas")">@Numbers.Format(line.GivenBack, Shell.Locale)</td>
-                    <td data-label="@L("Still kept", "Masih disimpan")"><strong>@Numbers.Format(line.Remaining, Shell.Locale)</strong></td>
+                    <td data-label="@L("Still kept", "Masih disimpan")"><strong>@Numbers.Format(line.Remaining, Shell.Locale)</strong>@if (Named(line)) { @foreach (var at in line.Kept) { <span class="hint">@Lang.Place(at.Place): @Numbers.Format(at.Remaining, Shell.Locale)</span> } }</td>
                 </tr>
             }
         </tbody>
@@ -54,16 +54,36 @@
                 <AntiforgeryToken />
                 <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
                 <p>@L("For when the customer no longer wants them, or the shelf holds less than was promised. Tell the customer first.", "Untuk saat pelanggan tidak jadi mengambil, atau rak berisi lebih sedikit dari yang dijanjikan. Hubungi pelanggan dulu.")</p>
-                @foreach (var line in View.Lines.Where(l => l.Remaining > 0))
+                @foreach (var (line, at) in View.Lines.SelectMany(l => l.Kept.Select(k => (l, k))))
                 {
                     <div class="field">
-                        <label for="q-@line.Id">@L($"How many {Unit(line.Item.BaseUnit)} of {ItemLine.Name(line.Item)}?", $"Berapa {Unit(line.Item.BaseUnit)} {ItemLine.Name(line.Item)}?")</label>
-                        <input id="q-@line.Id" name="q-@line.Id" type="text" inputmode="decimal" autocomplete="off" value="@(Typed?.GetValueOrDefault(line.Id) ?? Numbers.Format(line.Remaining, Shell.Locale))" aria-invalid="@(Error?.Field == line.Id.ToString() ? "true" : null)" aria-describedby="@(Error?.Field == line.Id.ToString() ? "problem" : null)" />
+                        <label for="q-@at.HoldId">@L($"How many {Unit(line.Item.BaseUnit)} of {ItemLine.Name(line.Item)}?", $"Berapa {Unit(line.Item.BaseUnit)} {ItemLine.Name(line.Item)}?")@(Named(line) ? $" ({Lang.Place(at.Place)})" : "")</label>
+                        <input id="q-@at.HoldId" name="q-@at.HoldId" type="text" inputmode="decimal" autocomplete="off" value="@(Typed?.GetValueOrDefault(at.HoldId) ?? Numbers.Format(at.Remaining, Shell.Locale))" aria-invalid="@(Error?.Field == at.HoldId.ToString() ? "true" : null)" aria-describedby="@(Error?.Field == at.HoldId.ToString() ? "problem" : null)" />
                     </div>
                 }
                 <Field Name="ReleaseReason" Label="@L("Why?", "Mengapa?")" Error="Error" maxlength="300" required />
                 <button class="danger">@L("Give back", "Lepaskan")</button>
             </form>
+        </details>
+    }
+    @if (View.MoveTo.Count > 1)
+    {
+        <details class="more" open="@(Error?.Field == "Place")">
+            <summary>@L("Keep it at another place", "Simpan di tempat lain")</summary>
+            <p>@L("Use this when you will take the goods from another shelf. That shelf must have enough free pieces. The customer's date stays the same.", "Gunakan jika barang akan diambil dari rak lain. Rak itu harus punya cukup barang bebas. Hari terakhir pelanggan tetap sama.")</p>
+            @foreach (var (line, at) in View.Lines.SelectMany(l => l.Kept.Select(k => (l, k))))
+            {
+                <form method="post" action="@Url("move")">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                    <input type="hidden" name="Kept" value="@at.HoldId" />
+                    <div class="field">
+                        <label for="to-@at.HoldId">@Quantity(at.Remaining, line.Item.BaseUnit, Shell.Locale) @ItemLine.Name(line.Item), @L($"now at {Lang.Place(at.Place)}. Take from", $"sekarang di {Lang.Place(at.Place)}. Ambil dari")</label>
+                        <select id="to-@at.HoldId" name="Place">@foreach (var place in View.MoveTo.Where(p => p.Id != at.Place.Id)) { <option value="@place.Id">@Lang.Place(place)</option> }</select>
+                    </div>
+                    <button class="secondary">@L("Keep it there", "Simpan di sana")<span class="unseen"> @line.Item.Code</span></button>
+                </form>
+            }
         </details>
     }
     <h2>@L("What happened", "Yang terjadi")</h2>
@@ -81,6 +101,7 @@
     [Parameter] public Error? Error { get; set; }
     [Parameter] public IReadOnlyDictionary<Guid, string>? Typed { get; set; }
 
-    private bool Releasing => Error is not null && Error.Field != "Until" && Typed is not null;
+    private bool Named(ReservationLine line) => View.MoveTo.Count > 1 || line.Kept.Any(k => !k.Place.IsMain);
+    private bool Releasing => Error is not null && Typed is not null;
     private string Url(string path) => $"/b/{Shell.TenantId}/reservations/{View.Id}/{path}";
 }

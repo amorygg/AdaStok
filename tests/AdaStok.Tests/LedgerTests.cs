@@ -197,7 +197,7 @@ public sealed class LedgerTests(TestDatabase db)
             """;
         Assert.Equal(PostgresErrorCodes.CheckViolation, (await Assert.ThrowsAsync<PostgresException>(() => RunAsync(db.AppConnection, shop.Id, take))).SqlState);
         var foreign = await other.SkuAsync("A");
-        var error = await Assert.ThrowsAsync<PostgresException>(() => RunAsync(db.AppConnection, shop.Id, $"SELECT * FROM adastok.lock_positions(ARRAY['{foreign}']::uuid[], (SELECT array_agg(id) FROM adastok.locations))"));
+        var error = await Assert.ThrowsAsync<PostgresException>(() => RunAsync(db.AppConnection, shop.Id, $"SELECT * FROM adastok.lock_positions(ARRAY['{foreign}']::uuid[], (SELECT array_agg(id) FROM adastok.locations WHERE is_main))"));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
     }
 
@@ -247,7 +247,7 @@ public sealed class LedgerTests(TestDatabase db)
         foreach (var (code, delta) in changes) lines.Add((await shop.SkuAsync(code), await shop.PackAsync(code), delta));
         return (await db.Gate.RunAsync<Guid>(shop.Owner.Caller, shop.Id, Needs.Membership, async scope =>
         {
-            var location = await Ledger.SellableAsync(scope.Db, shop.Site, default);
+            var location = await Places.MainAsync(scope.Db, shop.Site, default);
             var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Adjustment, shop.Site, Ledger.Today(scope), default);
             var rows = lines.Select((l, i) => Ledger.NewLine(scope, document, i + 1, l.Sku, l.Pack, 1, location, Math.Abs(l.Delta))).ToList();
             scope.Db.DocumentLines.AddRange(rows);

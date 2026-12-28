@@ -754,6 +754,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("party");
 
+                    b.Property<Guid?>("PlaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("place_id");
+
                     b.Property<string>("Reason")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -791,6 +795,14 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("supplier_id");
 
+                    b.Property<Guid?>("ToPlaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_place_id");
+
+                    b.Property<Guid?>("ToSiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_site_id");
+
                     b.Property<int>("Version")
                         .HasColumnType("integer")
                         .HasColumnName("version");
@@ -811,6 +823,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
 
                     b.HasIndex("TenantId", "ParentId");
 
+                    b.HasIndex("TenantId", "PlaceId");
+
                     b.HasIndex("TenantId", "ReplacesId")
                         .IsUnique()
                         .HasDatabaseName("one_replacement")
@@ -819,6 +833,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasIndex("TenantId", "SiteId");
 
                     b.HasIndex("TenantId", "SupplierId");
+
+                    b.HasIndex("TenantId", "ToPlaceId");
+
+                    b.HasIndex("TenantId", "ToSiteId");
 
                     b.HasIndex("TenantId", "ImportJobId", "SiteId")
                         .IsUnique()
@@ -839,6 +857,12 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("Condition")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("condition");
 
                     b.Property<Guid>("DocumentId")
                         .HasColumnType("uuid")
@@ -883,23 +907,35 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("sku_id");
 
+                    b.Property<Guid?>("SourceLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_line_id");
+
+                    b.Property<Guid?>("ToLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_location_id");
+
                     b.HasKey("TenantId", "Id");
 
                     b.HasIndex("TenantId", "HoldId");
 
                     b.HasIndex("TenantId", "LocationId");
 
+                    b.HasIndex("TenantId", "SourceLineId");
+
+                    b.HasIndex("TenantId", "ToLocationId");
+
                     b.HasIndex("TenantId", "DocumentId", "LineNo")
                         .IsUnique();
 
                     b.HasIndex("TenantId", "SkuId", "PackId");
 
-                    b.HasIndex("TenantId", "DocumentId", "PackId", "HoldId")
+                    b.HasIndex("TenantId", "DocumentId", "PackId", "Condition", "HoldId", "SourceLineId")
                         .IsUnique()
                         .HasDatabaseName("one_line_per_pack")
                         .HasFilter("NOT removed");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "DocumentId", "PackId", "HoldId"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "DocumentId", "PackId", "Condition", "HoldId", "SourceLineId"), false);
 
                     b.ToTable("document_lines", "adastok", t =>
                         {
@@ -991,17 +1027,30 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)")
                         .HasColumnName("code");
 
+                    b.Property<bool>("IsMain")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_main");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
 
                     b.Property<Guid>("SiteId")
                         .HasColumnType("uuid")
@@ -1012,7 +1061,18 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasIndex("TenantId", "SiteId", "Code")
                         .IsUnique();
 
-                    b.ToTable("locations", "adastok");
+                    b.HasIndex(new[] { "TenantId", "SiteId" }, "one_main_place")
+                        .IsUnique()
+                        .HasFilter("is_main");
+
+                    b.HasIndex(new[] { "TenantId", "SiteId" }, "one_quarantine")
+                        .IsUnique()
+                        .HasFilter("kind = 'quarantine'");
+
+                    b.ToTable("locations", "adastok", t =>
+                        {
+                            t.HasCheckConstraint("main_is_for_sale", "NOT is_main OR (kind = 'sellable' AND active)");
+                        });
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Movement", b =>
@@ -1210,6 +1270,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_id");
 
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -1252,6 +1316,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasIndex("TenantId", "CounterId");
 
                     b.HasIndex("TenantId", "CreatedById");
+
+                    b.HasIndex("TenantId", "LocationId");
 
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
@@ -1947,6 +2013,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasForeignKey("TenantId", "ParentId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("AdaStok.Infrastructure.Stock.Location", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PlaceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AdaStok.Infrastructure.Stock.Document", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "ReplacesId")
@@ -1963,6 +2034,16 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasForeignKey("TenantId", "SupplierId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("AdaStok.Infrastructure.Stock.Location", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ToPlaceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Site", "ToSite")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ToSiteId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("AssignedTo");
 
                     b.Navigation("CreatedBy");
@@ -1970,6 +2051,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.Navigation("Site");
 
                     b.Navigation("Supplier");
+
+                    b.Navigation("ToSite");
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.DocumentLine", b =>
@@ -1980,7 +2063,7 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("AdaStok.Infrastructure.Stock.Document", null)
+                    b.HasOne("AdaStok.Infrastructure.Stock.Document", "Document")
                         .WithMany()
                         .HasForeignKey("TenantId", "DocumentId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2003,12 +2086,24 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("AdaStok.Infrastructure.Stock.DocumentLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SourceLineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.Location", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ToLocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AdaStok.Infrastructure.Catalog.Pack", "Pack")
                         .WithMany()
                         .HasForeignKey("TenantId", "SkuId", "PackId")
                         .HasPrincipalKey("TenantId", "SkuId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Document");
 
                     b.Navigation("Pack");
 
@@ -2173,6 +2268,12 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.Location", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "LocationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

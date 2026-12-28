@@ -29,13 +29,13 @@ internal static class StockPages
             var visit = await stock.CheckAsync(http.User.Caller(), tenant, cancel);
             return Reply.Show(http, visit, view => Reply.Page<LedgerCheckPage>(new { visit.Shell, View = view }));
         });
-        pages.MapGet("/stock/{item:guid}", (Guid tenant, Guid item, Guid? site, long? before, Guid? pack, HttpContext http, StockViews stock, CancellationToken cancel) => ItemAsync(tenant, item, site, http, stock, cancel, before, pack));
+        pages.MapGet("/stock/{item:guid}", (Guid tenant, Guid item, Guid? site, Guid? place, long? before, Guid? pack, HttpContext http, StockViews stock, CancellationToken cancel) => ItemAsync(tenant, item, site, http, stock, cancel, before, pack, place));
         pages.MapGet("/documents/{document:guid}", (Guid tenant, Guid document, string? done, HttpContext http, StockViews stock, CancellationToken cancel) => DocumentAsync(tenant, document, http, stock, cancel, done));
     }
 
-    internal static async Task<IResult> ItemAsync(Guid tenant, Guid item, Guid? site, HttpContext http, StockViews stock, CancellationToken cancel, long? before = null, Guid? pack = null, Error? error = null, (string?, string?) typed = default)
+    internal static async Task<IResult> ItemAsync(Guid tenant, Guid item, Guid? site, HttpContext http, StockViews stock, CancellationToken cancel, long? before = null, Guid? pack = null, Guid? place = null, Error? error = null, (string?, string?) typed = default)
     {
-        var visit = await stock.ItemAsync(http.User.Caller(), tenant, item, site, before, cancel);
+        var visit = await stock.ItemAsync(http.User.Caller(), tenant, item, site, before, place, cancel);
         return Reply.Show(http, visit, view => Reply.Page<StockItemPage>(new { visit.Shell, View = view, Older = before is not null, Pack = pack, Error = error, Counted = typed.Item1, Reason = typed.Item2 }, error is null ? 200 : Reply.StatusOf(error)));
     }
 
@@ -45,6 +45,8 @@ internal static class StockPages
         // A reservation keeps changing after it is saved, so it has a page of its own that every link leads to.
         if (error is null && visit is { Shell: { } shell, Result: { Ok: true, Value: { Kind: DocumentKind.Hold, State: DocumentState.Posted } } } && shell.Modules.Contains(Modules.Reservations))
             return Results.LocalRedirect($"/b/{tenant}/reservations/{document}{(done is null ? "" : $"?done={(done == "work_saved" ? "hold_saved" : done)}")}");
+        if (error is null && done != "stay" && visit is { Shell: { } on, Result: { Ok: true, Value: { Kind: DocumentKind.Transfer, State: DocumentState.Posted } } } && on.Modules.Contains(Modules.Transfers))
+            return Results.LocalRedirect($"/b/{tenant}/transfers/{document}{(done is null ? "" : $"?done={(done == "work_saved" ? "transfer_sent" : done)}")}");
         return Reply.Show(http, visit, view => Reply.Page<DocumentPage>(new { visit.Shell, View = view, Done = done, Error = error }, error is null ? 200 : Reply.StatusOf(error)));
     }
 }

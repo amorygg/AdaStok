@@ -211,10 +211,10 @@ public sealed class OpeningImports(TenantGate gate)
 
             var positions = await db.OpeningPositions.Where(p => p.JobId == jobId && p.ReleasedAt == null).ToListAsync(cancel);
             var siteIds = positions.Select(p => p.SiteId).Distinct().ToList();
-            var locations = await db.Locations.Where(l => siteIds.Contains(l.SiteId) && l.Kind == LocationKind.Sellable).ToDictionaryAsync(l => l.SiteId, l => l.Id, cancel);
-            var states = await Ledger.LockAsync(scope, positions.Select(p => (p.SkuId, locations[p.SiteId])), cancel);
-            var moved = states.Where(s => s.Version > 0).Select(s => s.SkuId).Distinct().ToList();
-            if (moved.Count > 0) return Error.Conflict("opening_too_late", names: await db.Skus.Where(s => moved.Contains(s.Id)).OrderBy(s => s.CodeKey).Select(s => s.Code).Take(10).ToListAsync(cancel));
+            var locations = await db.Locations.Where(l => siteIds.Contains(l.SiteId) && l.IsMain).ToDictionaryAsync(l => l.SiteId, l => l.Id, cancel);
+            await Ledger.LockAsync(scope, positions.Select(p => (p.SkuId, locations[p.SiteId])), cancel);
+            var moved = await db.OpeningPositions.Where(p => p.JobId == jobId && p.ReleasedAt == null && db.Balances.Any(b => b.SkuId == p.SkuId && b.Location.SiteId == p.SiteId && b.Version > 0)).Select(p => p.SkuId).Distinct().ToListAsync(cancel);
+            if (moved.Count > 0) return Error.Conflict("opening_too_late", names: await Ledger.CodesAsync(scope, moved, cancel));
 
             var skuIds = positions.Select(p => p.SkuId).Distinct().ToList();
             var packs = await db.Packs.AsNoTracking().Where(p => p.IsBase && skuIds.Contains(p.SkuId)).ToDictionaryAsync(p => p.SkuId, p => p.Id, cancel);

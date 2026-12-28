@@ -1,5 +1,6 @@
 @{ var left = View.Lines.Count(l => l.Counted is null); }
 <Frame Shell="Shell" Site="View.Site" Title="@($"{L("Count", "Hitung")} {View.Number}")">
+    @if (View.Place is { } place) { <p>@L("Counted place:", "Tempat yang dihitung:") <strong>@Lang.Place(place)</strong></p> }
     @if (Done == "count_again")
     {
         <div class="problem" role="alert">

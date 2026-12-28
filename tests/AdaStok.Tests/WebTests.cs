@@ -201,7 +201,7 @@ public sealed class WorkspaceTests(TestDatabase db)
         await citra.GoAsync(link);
         await citra.SubmitAsync(link);
         Assert.Equal(business + "/today", citra.Path);
-        Assert.Equal(["Today", "Stock", "Receive", "Count", "Items", "More"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
+        Assert.Equal(["Today", "Stock", "Receive", "Set aside", "Count", "Items", "More"], citra.Page.QuerySelectorAll(".tabs a").Select(a => a.TextContent));
         Assert.Contains("Counts and unfinished deliveries appear here", citra.Text);
 
         await citra.GoAsync(business + "/people");
@@ -757,7 +757,8 @@ public sealed class WorkPageTests(TestDatabase db)
         await ani.SubmitAsync(receipt + "/replace");
         Assert.Contains("Copied from the cancelled document.", ani.Text);
         var again = ani.Path.Split('?')[0];
-        await ani.SubmitAsync(ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").First(a => a.EndsWith("/remove")));
+        await ani.SubmitAsync(again + "/quantities", ("Act", ani.Page.QuerySelector("button[value^='remove/']")!.GetAttribute("value")!));
+        Assert.Contains("Removed from the list.", ani.Text);
         await ani.SubmitAsync(again + "/scan", ("Text", "nothing-like-this"));
         Assert.Contains("No item uses nothing-like-this", ani.Text);
         await ani.SubmitAsync(again + "/discard");
@@ -876,6 +877,126 @@ public sealed class WorkPageTests(TestDatabase db)
         Assert.Contains("These goods are available again.", ani.Text);
         Assert.Contains("Nothing is kept anymore.", ani.Text);
         Assert.Null(ani.Page.QuerySelector($"form[action='{hold}/hand-over']"));
+        await ani.GoAsync(business + "/stock/check");
+        Assert.Contains("item positions agree", ani.Text);
+    }
+
+    [Fact]
+    public async Task Damaged_pieces_of_a_delivery_are_set_aside_and_decided_about()
+    {
+        var (ani, business) = await ShopAsync("Toko Rusak");
+        await ani.GoAsync(business + "/receive");
+        await ani.SubmitAsync(business + "/receive", ("Supplier", "Toko Sumber"), ("SlipNo", "SJ-1"));
+        var draft = ani.Path;
+        await ani.SubmitAsync(draft + "/scan", ("Text", "001200"));
+        var good = ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!;
+        await ani.SubmitAsync(draft + "/quantities", (good, "2"), ("Act", ani.Page.QuerySelector("button[value^='Damaged/']")!.GetAttribute("value")!));
+        Assert.Contains("Which pack is it?", ani.Text);
+        await ani.SubmitAsync(draft + "/lines", ("Pack", ani.Page.QuerySelector(".offers button")!.GetAttribute("value")!));
+        Assert.Contains("How many pieces are damaged?", ani.Text);
+        // What was typed on the good line survived the button on it.
+        Assert.Equal("2", ani.Page.QuerySelector($"input[name='{good}']")!.GetAttribute("value"));
+        var broken = ani.Page.QuerySelectorAll(".lines input").Select(i => i.GetAttribute("name")!).Single(n => n != good);
+        await ani.SubmitAsync(draft + "/quantities", (good, "2"), (broken, "3"), ("Next", "review"));
+        Assert.Contains("3 pieces set aside", ani.Text);
+        Assert.Equal("Receive 27 pieces", ani.Page.QuerySelector("main button.primary")!.TextContent);
+        Assert.Contains("0 to 24", ani.Text);
+        await ani.SubmitAsync(draft + "/confirm");
+        var receipt = ani.Path.Split('?')[0];
+
+        await ani.GoAsync(business + "/today");
+        await ani.ClickAsync("Decide about 1 goods set aside");
+        Assert.Contains("3 pieces, Baterai AA", ani.Text);
+        var decide = ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").Single(a => a.Contains("/set-aside/"));
+        await ani.SubmitAsync(decide, ("Outcome", "Restock"), ("Amount", "9"), ("AsideReason", "Only the box was dirty"));
+        Assert.Contains("That is more than is left", ani.Text);
+        Assert.Equal("Only the box was dirty", ani.Page.QuerySelector("input[name=AsideReason]")!.GetAttribute("value"));
+        await ani.SubmitAsync(decide, ("Outcome", "Restock"), ("Amount", "1"), ("AsideReason", "Only the box was dirty"));
+        Assert.Contains("Back on the shelf and available again.", ani.Text);
+        await ani.SubmitAsync(decide, ("Outcome", "SupplierReturn"), ("AsideReason", "Broken"));
+        Assert.Contains("Nothing is set aside", ani.Text);
+        await ani.GoAsync(receipt);
+        Assert.Contains("Back on sale BTS-0001", ani.Text);
+        Assert.Contains("Sent back to supplier SUP-0001", ani.Text);
+        await ani.SubmitAsync(receipt + "/set-aside", ("AsideNote", "Leaking"));
+        Assert.Contains("Main shelf to Set aside", ani.Text);
+        Assert.Contains("Leaking", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_back_room_appears_in_every_choice_once_it_exists()
+    {
+        var (ani, business) = await ShopAsync("Toko Dua Rak");
+        await ani.GoAsync(business + "/issue");
+        Assert.Null(ani.Page.QuerySelector("select#Site"));
+        await ani.GoAsync(business + "/sites");
+        var add = ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").Single(a => a.EndsWith("/places"));
+        await ani.SubmitAsync(add, ("PlaceCode", "back room"), ("PlaceName", "Back room"));
+        Assert.Contains("Use 1 to 12 letters", ani.Text);
+        await ani.SubmitAsync(add, ("PlaceCode", "back"), ("PlaceName", "Back room"));
+        Assert.Contains("Storage place added.", ani.Text);
+
+        await ani.GoAsync(business + "/stock?find=001200");
+        await ani.SubmitAsync(ani.Path.Split('?')[0] + "/correct", ("Counted", "20"), ("Reason", "Opening"));
+        await ani.GoAsync(business + "/moves");
+        string To(string select, string text) => ani.Page.QuerySelectorAll($"{select} option").Single(o => o.TextContent.EndsWith(text)).GetAttribute("value")!;
+        await ani.SubmitAsync(business + "/moves", ("Site", To("#Site", "Main shelf")), ("To", To("#To", "Main shelf")));
+        Assert.Contains("Choose a different place.", ani.Text);
+        await ani.SubmitAsync(business + "/moves", ("Site", To("#Site", "Main shelf")), ("To", To("#To", "Back room")));
+        var draft = ani.Path;
+        await ani.SubmitAsync(draft + "/scan", ("Text", "001200"));
+        await ani.SubmitAsync(draft + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "1"), ("Next", "review"));
+        Assert.Contains("12 pieces to Back room", ani.Text);
+        Assert.Contains("Available at Main shelf before and after", ani.Page.QuerySelector("thead")!.TextContent);
+        await ani.SubmitAsync(draft + "/confirm");
+        Assert.Contains("Main shelf to Back room", ani.Text);
+        await ani.GoAsync(business + "/stock?find=001200");
+        Assert.Equal("20 pieces available", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        await ani.ClickAsync("Back room");
+        Assert.Contains("What changed: Back room", ani.Text);
+        Assert.Contains("+12", ani.Text);
+        await ani.GoAsync(business + "/issue");
+        Assert.NotNull(ani.Page.QuerySelector("select#Site"));
+        Assert.Contains("JKT · Back room", ani.Text);
+    }
+
+    [Fact]
+    public async Task Goods_travel_to_another_site_and_the_receiver_counts_them()
+    {
+        var (ani, business) = await ShopAsync("Toko Kirim");
+        await TurnOnAsync(ani, business, "transfers");
+        await ani.GoAsync(business + "/stock?find=001200");
+        await ani.SubmitAsync(ani.Path.Split('?')[0] + "/correct", ("Counted", "50"), ("Reason", "Opening"));
+        await ani.GoAsync(business + "/sites");
+        await ani.SubmitAsync(business + "/sites", ("Code", "BDG"), ("Name", "Bandung"));
+
+        await ani.GoAsync(business + "/moves");
+        string Value(string select, string text) => ani.Page.QuerySelectorAll($"{select} option").Single(o => o.TextContent.Contains(text)).GetAttribute("value")!;
+        await ani.SubmitAsync(business + "/moves", ("Site", Value("#Site", "Main shop")), ("To", Value("#To", "Bandung, another site")));
+        Assert.Equal("What are you sending?", ani.Heading);
+        var draft = ani.Path;
+        await ani.SubmitAsync(draft + "/scan", ("Text", "001200"));
+        await ani.SubmitAsync(draft + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "2"), ("Next", "review"));
+        Assert.Contains("24 pieces on the way to Bandung", ani.Text);
+        await ani.SubmitAsync(draft + "/confirm");
+        Assert.Contains("Sent. The goods left your shelf", ani.Text);
+        var transfer = ani.Path.Split('?')[0];
+
+        await ani.GoAsync(business + "/today");
+        await ani.ClickAsync("Receive the goods from Main shop");
+        await ani.SubmitAsync(transfer + "/receive");
+        var arrival = ani.Path;
+        Assert.Contains("24 pieces still on the way", ani.Text);
+        Assert.Equal("", ani.Page.QuerySelector(".lines input")!.GetAttribute("value") ?? "");
+        await ani.SubmitAsync(arrival + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "1"), ("Next", "review"));
+        await ani.SubmitAsync(arrival + "/confirm");
+        await ani.ClickAsync("Transfer TRF-0001");
+        Assert.Contains("Arrival ARR-0001", ani.Text);
+        await ani.SubmitAsync(transfer + "/write-off", ("LossReason", ""));
+        Assert.Contains("Write how you checked this", ani.Text);
+        await ani.SubmitAsync(transfer + "/write-off", ("LossReason", "Fell off the truck"));
+        Assert.Contains("Finished. Every piece is accounted for.", ani.Text);
+        Assert.Contains("12 written off", ani.Text);
         await ani.GoAsync(business + "/stock/check");
         Assert.Contains("item positions agree", ani.Text);
     }

@@ -69,13 +69,15 @@ public sealed class SettingsService(TenantGate gate)
     /// <summary>A feature with unfinished drafts cannot be switched off, because nobody could finish or discard them.</summary>
     private static async Task<Error?> OpenWorkAsync(TenantScope scope, BusinessSettings current, BusinessSettings next, CancellationToken cancel)
     {
-        var kinds = new[] { (Module: Modules.DirectReceipt, Kind: DocumentKind.Receipt), (Module: Modules.DirectIssue, Kind: DocumentKind.Issue), (Module: Modules.Reservations, Kind: DocumentKind.Hold) }
+        var kinds = new[] { (Module: Modules.DirectReceipt, Kind: DocumentKind.Receipt), (Module: Modules.DirectIssue, Kind: DocumentKind.Issue), (Module: Modules.Reservations, Kind: DocumentKind.Hold), (Module: Modules.Transfers, Kind: DocumentKind.Transfer), (Module: Modules.Transfers, Kind: DocumentKind.Arrival) }
             .Where(m => current.Has(m.Module) && !next.Has(m.Module)).Select(m => m.Kind).ToList();
         var open = await scope.Db.Documents.Where(d => kinds.Contains(d.Kind) && d.State == DocumentState.Draft).OrderBy(d => d.Number).Select(d => d.Number).Take(5).ToListAsync(cancel);
         if (current.Has(Modules.Counts) && !next.Has(Modules.Counts))
             open.AddRange(await scope.Db.StockCounts.Where(c => c.State == CountState.Counting || c.State == CountState.Review).OrderBy(c => c.Number).Select(c => c.Number).Take(5).ToListAsync(cancel));
         if (current.Has(Modules.Reservations) && !next.Has(Modules.Reservations))
             open.AddRange(await scope.Db.Documents.Where(d => scope.Db.Holds.Any(h => h.DocumentId == d.Id && h.Remaining > 0)).OrderBy(d => d.Number).Select(d => d.Number).Take(5).ToListAsync(cancel));
+        if (current.Has(Modules.Transfers) && !next.Has(Modules.Transfers))
+            open.AddRange((await Transfers.OpenAsync(scope, null, cancel)).Select(t => t.Number).Take(5));
         return open.Count > 0 ? Error.Conflict("open_work", names: open) : null;
     }
 

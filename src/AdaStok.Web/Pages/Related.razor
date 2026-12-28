@@ -6,7 +6,7 @@
         {
             <li>
                 <div class="grow">
-                    <a href="/b/@Shell.TenantId/documents/@e.Document.Id">@Lang.Kind(e.Document.Kind) @e.Document.Number</a>
+                    @if (e.MayOpen) { <a href="/b/@Shell.TenantId/documents/@e.Document.Id">@Lang.Kind(e.Document.Kind) @e.Document.Number</a> } else { <span>@Lang.Kind(e.Document.Kind) @e.Document.Number</span> }
                     @if (e.Cancelled) { <span class="state">@L("Cancelled", "Dibatalkan")</span> }
                     @if (e.State == DocumentState.Draft) { <span class="state">@L("Not finished", "Belum selesai")</span> }
                     <p class="hint">@e.By, @At(e.At, Shell.TimeZone)@(WorkText.Reason(e.Document.Kind, e.Reason) is { Length: > 0 } why ? $". {why}" : "")</p>

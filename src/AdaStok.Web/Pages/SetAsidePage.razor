@@ -1,0 +1,93 @@
+<Frame Shell="Shell" Title="@L("Set aside", "Barang disisihkan")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="false" />
+    <p>@L("These goods are here but cannot be sold until someone decides about them.", "Barang ini ada di sini tetapi tidak bisa dijual sampai ada keputusan.")</p>
+    @if (View.Rows.Count == 0)
+    {
+        <section class="tray">
+            <h2>@L("Nothing is set aside", "Tidak ada yang disisihkan")</h2>
+            <p>@L("Damaged goods from a delivery appear here, and anything you set aside yourself.", "Barang rusak dari kiriman muncul di sini, juga barang yang Anda sisihkan sendiri.")</p>
+        </section>
+    }
+    else
+    {
+        <ul class="rows people">
+            @foreach (var row in View.Rows)
+            {
+                <li>
+                    <span class="bin code">@row.Site.Code</span>
+                    <div class="grow">
+                        <strong>@Quantity(row.Left, row.Item.BaseUnit, Shell.Locale), @ItemLine.Name(row.Item)</strong>
+                        @if (row.Why is not null) { <p>@row.Why</p> }
+                        <p class="hint">@row.Item.Code · <a href="/b/@Shell.TenantId/documents/@row.Source.Id">@Lang.Kind(row.Source.Kind) @row.Source.Number</a>@(row.Supplier is null ? "" : $", {row.Supplier}") · @row.By, @At(row.Since, Shell.TimeZone)</p>
+                        @if (Choices(row).Count == 0)
+                        {
+                            <p class="note">@L("You set these aside yourself, so someone else who can approve corrections has to decide.", "Anda sendiri yang menyisihkan ini, jadi orang lain yang bisa menyetujui koreksi harus memutuskan.")</p>
+                        }
+                        else
+                        {
+                            <details class="more" open="@(Line == row.LineId)">
+                                <summary>@L("Decide", "Putuskan")<span class="unseen"> @row.Item.Code</span></summary>
+                                <form method="post" action="/b/@Shell.TenantId/set-aside/@row.LineId">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                                    <fieldset>
+                                        <legend>@L("What happens to them?", "Apa yang dilakukan?")</legend>
+                                        @foreach (var choice in Choices(row))
+                                        {
+                                            <label class="choice"><input type="radio" name="Outcome" value="@choice" checked="@(Line == row.LineId && Typed.Outcome == choice)" required /><span>@Text(choice, row)</span></label>
+                                        }
+                                    </fieldset>
+                                    @if (Shelves(row) is { Count: > 1 } shelves && Choices(row).Contains(DocumentKind.Restock))
+                                    {
+                                        <div class="field">
+                                            <label for="place-@row.LineId">@L("Which shelf, if they go back on sale", "Rak mana, jika dijual lagi")</label>
+                                            <select id="place-@row.LineId" name="Place">@foreach (var place in shelves) { <option value="@place.Id">@Lang.Place(place)</option> }</select>
+                                        </div>
+                                    }
+                                    <Field Name="Amount" Id="@($"amount-{row.LineId}")" Label="@L($"How many {Unit(row.Item.BaseUnit)}?", $"Berapa {Unit(row.Item.BaseUnit)}?")" Value="@(Line == row.LineId ? Typed.Amount : Numbers.Format(row.Left, Shell.Locale))" Error="@(Line == row.LineId ? Error : null)" inputmode="decimal" autocomplete="off" required />
+                                    <Field Name="AsideReason" Id="@($"reason-{row.LineId}")" Label="@L("What did you find?", "Apa hasil pemeriksaannya?")" Value="@(Line == row.LineId ? Typed.Reason : null)" Error="@(Line == row.LineId ? Error : null)" maxlength="300" required />
+                                    <button class="primary">@L("Save the decision", "Simpan keputusan")</button>
+                                </form>
+                            </details>
+                        }
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    @if (Shell.Permissions.Contains(Permissions.Move))
+    {
+        <h2>@L("Found something broken?", "Menemukan barang rusak?")</h2>
+        <form method="post" action="/b/@Shell.TenantId/moves">
+            <AntiforgeryToken />
+            <input type="hidden" name="To" value="aside" />
+            <input type="hidden" name="OccurredOn" value="@View.Today.ToString("yyyy-MM-dd")" />
+            <PlaceField Sites="View.Sites" Places="View.Places" Label="@L("Where did you find it?", "Ditemukan di mana?")" />
+            <Field Name="Note" Label="@L("What is wrong with it?", "Apa yang rusak?")" maxlength="300" required />
+            <button class="secondary">@L("Set goods aside", "Sisihkan barang")</button>
+        </form>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public AsideList View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    /// <summary>The row whose form was refused, so it opens again with what was typed.</summary>
+    [Parameter] public Guid? Line { get; set; }
+    [Parameter] public (DocumentKind? Outcome, string? Amount, string? Reason) Typed { get; set; }
+
+    private IReadOnlyList<PlaceView> Shelves(AsideRow row) => [.. View.Places.Where(p => p.SiteId == row.Site.Id && p.Kind == LocationKind.Sellable)];
+
+    private static IReadOnlyList<DocumentKind> Choices(AsideRow row) =>
+        [.. new[] { (row.MayRestock, DocumentKind.Restock), (row.MaySendBack, DocumentKind.SupplierReturn), (row.MayWriteOff, DocumentKind.WriteOff) }.Where(c => c.Item1).Select(c => c.Item2)];
+
+    private static string Text(DocumentKind choice, AsideRow row) => choice switch
+    {
+        DocumentKind.Restock => L("They are fine. Put them back on sale", "Barangnya baik. Jual lagi"),
+        DocumentKind.SupplierReturn => L($"They go back to {row.Supplier} now", $"Dikirim kembali ke {row.Supplier} sekarang"),
+        _ => row.OwnWork ? L("Write them off. This is recorded as your own decision, without a second person", "Hapus dari stok. Dicatat sebagai keputusan Anda sendiri, tanpa orang kedua") : L("Write them off. They cannot be sold or sent back", "Hapus dari stok. Tidak bisa dijual atau dikirim kembali"),
+    };
+}

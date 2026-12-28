@@ -182,6 +182,7 @@ button, .button {
 }
 button:hover, .button:hover { text-decoration: underline; text-decoration-thickness: 2px; }
 button:active, .button:active { border-color: var(--action-down); color: var(--action-down); background: var(--shelf); }
+button.unseen { min-height: 0; padding: 0; border: 0; }
 .primary { min-height: 48px; background: var(--action); color: var(--on-action); }
 .primary:hover { background: var(--action-down); border-color: var(--action-down); }
 .primary:active { background: var(--paper); }
@@ -260,11 +261,15 @@ main form > .rows { width: 100%; }
 .rows details[open] { flex: 1 1 100%; padding: 0 1rem; background: var(--shelf); border: 1px solid var(--rule); border-radius: 4px; }
 .roles { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 0.5rem; }
 .roles li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.rows details[open] > :last-child:not(form) { margin-bottom: 1rem; }
+.rows details .actions { margin-top: 0.5rem; }
 .rows details form { width: 100%; padding-bottom: 1.25rem; }
 .rows details form + form { padding-top: 1.25rem; border-top: 1px solid var(--rule); }
 summary { min-height: 44px; padding: 0.625rem 0; color: var(--action); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
 summary:hover { text-decoration-thickness: 2px; }
 summary:active { color: var(--action-down); }
+.place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; min-height: 44px; border-bottom: 1px solid var(--rule); }
+.rows details .place form { width: auto; padding: 0; border: 0; }
 .tasks > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 1rem; min-height: 48px; border-bottom: 1px solid var(--rule); }
 .tasks a { padding: 0.625rem 0; }
 .facts { width: 100%; }
@@ -307,7 +312,7 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
   .tabs { order: 0; position: static; border-top: 0; border-bottom: 1px solid var(--rule); padding: 0 1rem; }
   .tabs ul { max-width: 58rem; margin: 0 auto; }
   .tabs li { flex: 0 0 auto; }
-  .tabs a { min-height: 48px; padding: 0.25rem 1rem; border-top: 0; border-bottom: 4px solid transparent; }
+  .tabs a { min-height: 48px; padding: 0.25rem 0.75rem; border-top: 0; border-bottom: 4px solid transparent; }
   .tabs a[aria-current], .tabs .here a { border-bottom-color: var(--action); }
   main { padding: 2rem 1.5rem 4rem; }
   h1 { font-size: 2rem; }

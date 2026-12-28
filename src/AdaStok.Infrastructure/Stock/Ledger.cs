@@ -21,7 +21,8 @@ internal static class Ledger
     private static readonly Dictionary<DocumentKind, string> Prefixes = new()
     {
         [DocumentKind.Opening] = "OPN", [DocumentKind.Receipt] = "IN", [DocumentKind.Issue] = "OUT", [DocumentKind.Adjustment] = "ADJ", [DocumentKind.Reversal] = "REV",
-        [DocumentKind.Hold] = "RSV", [DocumentKind.Unhold] = "RLS",
+        [DocumentKind.Hold] = "RSV", [DocumentKind.Unhold] = "RLS", [DocumentKind.Rehold] = "RSM",
+        [DocumentKind.Move] = "MOV", [DocumentKind.Transfer] = "TRF", [DocumentKind.Arrival] = "ARR", [DocumentKind.Restock] = "BTS", [DocumentKind.SupplierReturn] = "SUP", [DocumentKind.WriteOff] = "WOF",
     };
 
     public static bool LooksLikeNumber(string text) => text.ToUpperInvariant().Split('-') is [var prefix, var digits] && Prefixes.ContainsValue(prefix) && digits.Length > 0 && digits.All(char.IsAsciiDigit);
@@ -106,12 +107,12 @@ internal static class Ledger
     public static Task<List<string>> CodesAsync(TenantScope scope, IReadOnlyCollection<Guid> skuIds, CancellationToken cancel) =>
         scope.Db.Skus.Where(s => skuIds.Contains(s.Id)).OrderBy(s => s.CodeKey).Select(s => s.Code).Take(10).ToListAsync(cancel);
 
-    public static async Task<Document> NewDocumentAsync(TenantScope scope, DocumentKind kind, Guid siteId, DateOnly occurredOn, CancellationToken cancel)
+    public static async Task<Document> NewDocumentAsync(TenantScope scope, DocumentKind kind, Guid siteId, DateOnly occurredOn, CancellationToken cancel, Guid? placeId = null, Guid? toPlaceId = null)
     {
         var document = new Document
         {
             TenantId = scope.TenantId, Id = Guid.CreateVersion7(), Kind = kind, Number = await NextNumberAsync(scope, kind, cancel), SiteId = siteId,
-            CreatedById = scope.Member.Id, AssignedToId = scope.Member.Id, CreatedAt = scope.Now, OccurredOn = occurredOn,
+            CreatedById = scope.Member.Id, AssignedToId = scope.Member.Id, CreatedAt = scope.Now, OccurredOn = occurredOn, PlaceId = placeId ?? await Places.MainAsync(scope.Db, siteId, cancel), ToPlaceId = toPlaceId,
         };
         scope.Db.Documents.Add(document);
         return document;
@@ -123,8 +124,23 @@ internal static class Ledger
         LocationId = locationId, Entered = entered, Quantity = entered * factor, HoldId = holdId,
     };
 
-    public static Task<Guid> SellableAsync(TenantDb db, Guid siteId, CancellationToken cancel) =>
-        db.Locations.Where(l => l.SiteId == siteId && l.Kind == LocationKind.Sellable).Select(l => l.Id).SingleAsync(cancel);
+    /// <summary>The same goods, amounts and places on another document. A copy takes nothing from an earlier line.</summary>
+    public static DocumentLine CopyLine(TenantScope scope, Document document, int lineNo, DocumentLine from)
+    {
+        var line = NewLine(scope, document, lineNo, from.SkuId, from.PackId, from.Factor, from.LocationId, from.Entered, from.HoldId);
+        (line.ToLocationId, line.Condition) = (from.ToLocationId, from.Condition);
+        return line;
+    }
+
+    /// <summary>
+    /// Locks a document and the ones it came from, always from the later to the earlier. Two people deciding about the
+    /// same goods then take turns, and the second one sees what the first one left.
+    /// </summary>
+    public static async Task LockChainAsync(TenantScope scope, Guid? documentId, CancellationToken cancel)
+    {
+        while (documentId is { } id)
+            documentId = (await scope.Db.Documents.FromSql($"SELECT * FROM adastok.documents WHERE tenant_id = {scope.TenantId} AND id = {id} FOR UPDATE").AsNoTracking().Select(d => new { d.ParentId }).SingleAsync(cancel)).ParentId;
+    }
 
     public static DateOnly Today(TenantScope scope) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(scope.Now, Zone(scope)).DateTime);
     public static TimeZoneInfo Zone(TenantScope scope) => TimeZoneInfo.FindSystemTimeZoneById(scope.Settings.TimeZone);
@@ -135,6 +151,4 @@ internal static class Ledger
         var midnight = day.AddDays(1).ToDateTime(TimeOnly.MinValue);
         return new DateTimeOffset(midnight, Zone(scope).GetUtcOffset(midnight)).ToUniversalTime();
     }
-
-    public static Location NewSellable(Guid tenantId, Guid siteId) => new() { TenantId = tenantId, Id = Guid.CreateVersion7(), SiteId = siteId, Code = "MAIN", Kind = LocationKind.Sellable };
 }

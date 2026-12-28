@@ -12,6 +12,7 @@ document.addEventListener('submit', event => {
   if (!isOurs(form) || event.submitter?.name === 'Next') return;
   event.preventDefault();
   const body = new URLSearchParams(new FormData(form));
+  if (event.submitter?.name) body.set(event.submitter.name, event.submitter.value);
   if (form.matches('[data-scan]')) {
     if (!body.get('Text').trim()) return;
     // One key for each press of Enter, made here because several can come from the same page.

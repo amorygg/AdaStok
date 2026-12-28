@@ -41,6 +41,9 @@ public sealed class TestDatabase : IAsyncLifetime
     public StockViews Stock => _services.GetRequiredService<StockViews>();
     public StockWork Work => _services.GetRequiredService<StockWork>();
     public Counts Counts => _services.GetRequiredService<Counts>();
+    public Transfers Transfers => _services.GetRequiredService<Transfers>();
+    public SetAside SetAside => _services.GetRequiredService<SetAside>();
+    public Places Places => _services.GetRequiredService<Places>();
     public Reservations Reservations => _services.GetRequiredService<Reservations>();
     public TenantGate Gate => _services.GetRequiredService<TenantGate>();
 

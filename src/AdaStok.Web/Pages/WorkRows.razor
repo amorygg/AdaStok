@@ -1,0 +1,29 @@
+<ul class="rows">
+    @foreach (var row in Rows)
+    {
+        <li>
+            <span class="bin code">@row.SiteCode</span>
+            <div class="grow">
+                <a href="/b/@Shell.TenantId/@Path/@row.Id">@Text(row)</a>
+                @if (row.Cancelled) { <span class="state">@L("Cancelled", "Dibatalkan")</span> }
+                <p class="hint">@row.Number · @(row.State == DocumentState.Draft && row.Mine ? L("yours", "milik Anda") : row.AssignedTo) · @At(row.CreatedAt, Shell.TimeZone)</p>
+            </div>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<WorkRow> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+
+    private static string Text(WorkRow row) => row.Kind switch
+    {
+        DocumentKind.Receipt => $"{row.Supplier}, {(row.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {row.SlipNo}")}",
+        DocumentKind.Hold => ReservationsPage.Who(row.Party),
+        DocumentKind.Transfer => L($"To {row.ToSite!.Name}", $"Ke {row.ToSite!.Name}"),
+        DocumentKind.Arrival => L("Goods that arrived", "Barang yang tiba"),
+        DocumentKind.Move => L($"{Lang.Place(row.From!)} to {Lang.Place(row.To!)}", $"{Lang.Place(row.From!)} ke {Lang.Place(row.To!)}"),
+        _ => row.Party is null ? IssueReason(row.Reason) : $"{IssueReason(row.Reason)}, {row.Party}",
+    };
+}

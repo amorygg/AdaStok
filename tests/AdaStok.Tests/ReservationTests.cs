@@ -241,7 +241,7 @@ public sealed class ReservationTests(TestDatabase db)
 
     private async Task<ReservationView> ViewAsync(Shop shop, Guid hold) => (await db.Reservations.GetAsync(shop.Owner.Caller, shop.Id, hold)).Result.Value;
     private async Task<Guid> HandOverAsync(Shop shop, Guid hold) => (await db.Reservations.HandOverAsync(shop.Owner.Caller, shop.Id, hold)).Result.Value;
-    private async Task<Dictionary<Guid, string>> AmountAsync(Shop shop, Guid hold, string amount) => new() { [(await ViewAsync(shop, hold)).Lines[0].Id] = amount };
+    private async Task<Dictionary<Guid, string>> AmountAsync(Shop shop, Guid hold, string amount) => new() { [(await ViewAsync(shop, hold)).Lines[0].Kept[0].HoldId] = amount };
     private async Task ReleaseAsync(Shop shop, Guid hold, string amount) => Assert.Null((await db.Reservations.ReleaseAsync(shop.Owner.Caller, shop.Id, hold, await AmountAsync(shop, hold, amount), "Tidak jadi", Guid.NewGuid())).Result.Error);
 
     private async Task RunAsync(string connectionString, Guid tenant, string sql, bool commit = false)

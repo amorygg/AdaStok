@@ -14,6 +14,7 @@ internal static class WorkText
     {
         DocumentKind.Receipt => "receive",
         DocumentKind.Hold => "reservations",
+        DocumentKind.Move or DocumentKind.Transfer or DocumentKind.Arrival => "moves",
         _ => "issue",
     };
 
@@ -21,6 +22,9 @@ internal static class WorkText
     {
         DocumentKind.Receipt => L("What arrived?", "Apa yang datang?"),
         DocumentKind.Hold => L("What should be kept?", "Apa yang dipesan?"),
+        DocumentKind.Transfer => L("What are you sending?", "Apa yang dikirim?"),
+        DocumentKind.Arrival => L("What arrived?", "Apa yang tiba?"),
+        DocumentKind.Move => L("What are you moving?", "Apa yang dipindah?"),
         _ => L("What is leaving?", "Apa yang keluar?"),
     };
 
@@ -28,6 +32,9 @@ internal static class WorkText
     {
         DocumentKind.Receipt => L("Review the delivery", "Tinjau kiriman"),
         DocumentKind.Hold => L("Review the reservation", "Tinjau pesanan"),
+        DocumentKind.Transfer => L("Review the transfer", "Tinjau pengiriman"),
+        DocumentKind.Arrival => L("Review what arrived", "Tinjau barang tiba"),
+        DocumentKind.Move => L("Review the move", "Tinjau pemindahan"),
         _ => L("Review goods out", "Tinjau barang keluar"),
     };
 
@@ -35,23 +42,63 @@ internal static class WorkText
     {
         DocumentKind.Receipt => L($"Receive {total}", $"Terima {total}"),
         DocumentKind.Hold => L($"Reserve {total}", $"Pesan {total}"),
+        DocumentKind.Transfer => L($"Send {total}", $"Kirim {total}"),
+        DocumentKind.Arrival => L($"Receive {total}", $"Terima {total}"),
+        DocumentKind.Move => L($"Move {total}", $"Pindahkan {total}"),
         _ => L($"Take out {total}", $"Keluarkan {total}"),
     };
 
     /// <summary>What saving does to one line, with its unit.</summary>
-    public static string Effect(DocumentKind kind, decimal amount, string unit, string locale) => kind switch
+    public static string Effect(DraftView view, DraftLine line, string locale)
     {
-        DocumentKind.Receipt => $"{Signed(amount, locale)} {Unit(unit, amount)}",
-        DocumentKind.Hold => L($"{Quantity(amount, unit, locale)} reserved", $"{Quantity(amount, unit, locale)} dipesan"),
-        _ => $"{Signed(-amount, locale)} {Unit(unit, amount)}",
+        var (amount, unit) = (line.Quantity!.Value, line.Item.BaseUnit);
+        var text = Quantity(amount, unit, locale);
+        return (view.Kind, line.Condition) switch
+        {
+            (_, Condition.Damaged) => L($"{text} set aside", $"{text} disisihkan"),
+            (_, Condition.Refused) => L($"{text} refused, not received", $"{text} ditolak, tidak diterima"),
+            (DocumentKind.Receipt or DocumentKind.Arrival, _) => $"{Signed(amount, locale)} {Unit(unit, amount)}",
+            (DocumentKind.Hold, _) => L($"{text} reserved", $"{text} dipesan"),
+            (DocumentKind.Transfer, _) => L($"{text} on the way to {view.ToSite!.Name}", $"{text} dalam perjalanan ke {view.ToSite!.Name}"),
+            (DocumentKind.Move, _) => L($"{text} to {Place(view.To!)}", $"{text} ke {Place(view.To!)}"),
+            _ => $"{Signed(-amount, locale)} {Unit(unit, amount)}",
+        };
+    }
+
+    /// <summary>Names the place when the site has several, because the numbers belong to that place only.</summary>
+    public static string Watched(DraftView view) => (view.Kind == DocumentKind.Arrival ? view.To! : view.Place) is var place && (view.ManyPlaces || view.Kind == DocumentKind.Move)
+        ? L($"Available at {Place(place)} before and after", $"Siap jual di {Place(place)} sebelum dan sesudah") : L("Available before and after", "Siap jual sebelum dan sesudah");
+
+    public static string HowMany(DraftLine line) => line.Condition switch
+    {
+        Condition.Damaged => L($"How many {Packs(line)} are damaged?", $"Berapa {Packs(line)} yang rusak?"),
+        Condition.Refused => L($"How many {Packs(line)} did you refuse?", $"Berapa {Packs(line)} yang ditolak?"),
+        _ => L($"How many {Packs(line)}?", $"Berapa {Packs(line)}?"),
     };
 
+    private static string Packs(DraftLine line) => line.Pack.IsBase ? Unit(line.Item.BaseUnit) : line.Pack.Label;
+
     /// <summary>Names the limit when a draft continues another document.</summary>
-    public static string Left(DraftLine line, string locale) => L($"{Quantity(line.Left!.Value, line.Item.BaseUnit, locale)} left on the reservation", $"sisa pesanan {Quantity(line.Left!.Value, line.Item.BaseUnit, locale)}");
+    public static string Left(DraftView view, DraftLine line, string locale)
+    {
+        var left = Quantity(line.Left!.Value, line.Item.BaseUnit, locale);
+        return view.Kind switch
+        {
+            DocumentKind.Arrival => L($"{left} still on the way", $"{left} masih di perjalanan"),
+            DocumentKind.Move => L($"{left} of this delivery can be set aside", $"{left} dari kiriman ini bisa disisihkan"),
+            _ => L($"{left} left on the reservation", $"sisa pesanan {left}"),
+        };
+    }
 
     /// <summary>Shown under the available amount when the shelf holds more than may be sold.</summary>
-    public static string? Shelf(Figures stock, string unit, string locale) => stock.Reserved == 0 ? null
-        : L($"{Quantity(stock.OnHand, unit, locale)} on the shelf, {Numbers.Format(stock.Reserved, locale)} reserved", $"{Quantity(stock.OnHand, unit, locale)} di rak, {Numbers.Format(stock.Reserved, locale)} dipesan");
+    public static string? Shelf(Figures stock, string unit, string locale)
+    {
+        if (stock is { Reserved: 0, SetAside: 0 }) return null;
+        var parts = new List<string> { L($"{Quantity(stock.OnHand, unit, locale)} on the shelf", $"{Quantity(stock.OnHand, unit, locale)} di rak") };
+        if (stock.Reserved != 0) parts.Add(L($"{Numbers.Format(stock.Reserved, locale)} reserved", $"{Numbers.Format(stock.Reserved, locale)} dipesan"));
+        if (stock.SetAside != 0) parts.Add(L($"{Numbers.Format(stock.SetAside, locale)} set aside", $"{Numbers.Format(stock.SetAside, locale)} disisihkan"));
+        return string.Join(", ", parts);
+    }
 
     public static string? Reason(DocumentKind kind, string? reason) => (kind, reason) switch
     {

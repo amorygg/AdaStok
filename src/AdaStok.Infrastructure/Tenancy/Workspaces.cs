@@ -13,7 +13,7 @@ public sealed record NewBusiness(Guid FormKey, string Name, string Template, str
 /// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
 public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
-public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue }
+public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer }
 public sealed record WorkItem(WorkKind Kind, Guid Id, string Number, string SiteCode, string? Detail);
 
 public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, IReadOnlyList<WorkItem> Work, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
@@ -51,7 +51,7 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
                 db.Memberships.Add(member);
                 var site = new Site { TenantId = tenantId, Id = Guid.CreateVersion7(), Code = Sites.CleanCode(form.SiteCode), Name = form.SiteName.Trim() };
                 db.Sites.Add(site);
-                db.Locations.Add(Ledger.NewSellable(tenantId, site.Id));
+                db.Locations.AddRange(Places.ForNewSite(tenantId, site.Id));
                 foreach (var definition in Roles.Defaults)
                 {
                     var role = new Role { TenantId = tenantId, Id = Guid.CreateVersion7(), Key = definition.Key };
@@ -116,19 +116,25 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
         var drafts = await db.Documents.AsNoTracking().Where(d => d.State == DocumentState.Draft && d.AssignedToId == me).OrderBy(d => d.CreatedAt).Take(50)
             .Select(d => new { d.Id, d.Number, d.Kind, d.SiteId, Site = d.Site.Code, Supplier = d.Supplier!.Name, d.Party }).ToListAsync(cancel);
         var today = Ledger.EndOf(scope, Ledger.Today(scope));
+        var transfers = scope.Settings.Modules.Contains(Modules.Transfers) ? await Transfers.OpenAsync(scope, null, cancel) : [];
         var due = scope.Settings.Modules.Contains(Modules.Reservations)
             ? await db.Documents.AsNoTracking().Where(d => db.Holds.Any(h => h.DocumentId == d.Id && h.Remaining > 0 && h.ExpiresAt <= today)).OrderBy(d => d.Number).Take(50).Select(d => new { d.Id, d.Number, d.SiteId, Site = d.Site.Code, d.Party }).ToListAsync(cancel) : [];
+        var aside = (await StockViews.SitesAsync(scope, Permissions.ReadStock, cancel)).Where(s => SetAside.MaySee(scope, s.Id)).ToList();
+        var decide = aside.Count == 0 ? [] : (await SetAside.OpenAsync(scope, [.. aside.Select(s => s.Id)], null, cancel)).Where(r => r.MayRestock || r.MaySendBack || r.MayWriteOff).GroupBy(r => r.Site).ToList();
         return
         [
+            .. transfers.Where(t => scope.Can(Permissions.Move, t.To.Id)).Select(t => new WorkItem(WorkKind.Arriving, t.Id, t.Number, t.To.Code, t.From.Name)),
+            .. transfers.Where(t => t.Late && !scope.Can(Permissions.Move, t.To.Id) && scope.Can(Permissions.Move, t.From.Id)).Select(t => new WorkItem(WorkKind.LateTransfer, t.Id, t.Number, t.From.Code, t.To.Name)),
+            .. decide.Select(g => new WorkItem(WorkKind.Decide, g.Key.Id, "", g.Key.Code, $"{g.Count()}")),
             .. due.Where(d => scope.Can(Permissions.Reserve, d.SiteId)).Select(d => new WorkItem(WorkKind.HoldDue, d.Id, d.Number, d.Site, d.Party)),
             .. counts.Where(c => c.State == CountState.Counting && scope.Can(Permissions.SubmitCount, c.SiteId)).Select(c => new WorkItem(WorkKind.CountIt, c.Id, c.Number, c.Site, null)),
             .. counts.Where(c => c.State == CountState.Review && scope.Can(Permissions.ApproveAdjustment, c.SiteId)).Select(c => new WorkItem(WorkKind.ReviewCount, c.Id, c.Number, c.Site, c.Counter)),
-            .. drafts.Where(d => scope.Can(StockWork.PermissionFor(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind switch { DocumentKind.Receipt => WorkKind.Receive, DocumentKind.Hold => WorkKind.Reserve, _ => WorkKind.Issue }, d.Id, d.Number, d.Site, d.Supplier ?? d.Party)),
+            .. drafts.Where(d => scope.Can(WorkRules.Permission(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind switch { DocumentKind.Receipt => WorkKind.Receive, DocumentKind.Hold => WorkKind.Reserve, DocumentKind.Move or DocumentKind.Transfer or DocumentKind.Arrival => WorkKind.Move, _ => WorkKind.Issue }, d.Id, d.Number, d.Site, d.Supplier ?? d.Party)),
         ];
     }
 }
 
-public sealed record SitesView(IReadOnlyList<SiteView> Sites);
+public sealed record SitesView(IReadOnlyList<SiteView> Sites, IReadOnlyList<PlaceView> Places);
 
 public sealed partial class Sites(TenantGate gate)
 {
@@ -141,7 +147,8 @@ public sealed partial class Sites(TenantGate gate)
     public Task<Visit<SitesView>> ListAsync(Caller caller, Guid tenantId, CancellationToken cancel = default) =>
         gate.RunAsync<SitesView>(caller, tenantId, Needs.BusinessWide(Permissions.ManageSites), async scope =>
             new SitesView(await scope.Db.Sites.AsNoTracking().OrderByDescending(s => s.Active).ThenBy(s => s.Code)
-                .Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel)), cancel);
+                .Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel),
+                await scope.Db.Locations.AsNoTracking().Where(l => l.Kind == LocationKind.Sellable && !l.IsMain).OrderByDescending(l => l.Active).ThenBy(l => l.Code).Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).ToListAsync(cancel)), cancel);
 
     public Task<Visit<Guid>> AddAsync(Caller caller, Guid tenantId, string? code, string? name, CancellationToken cancel = default) =>
         gate.RunAsync<Guid>(caller, tenantId, Needs.ToChange(Permissions.ManageSites), async scope =>
@@ -152,7 +159,7 @@ public sealed partial class Sites(TenantGate gate)
             if (await scope.Db.Sites.AnyAsync(s => s.Code == clean, cancel)) return Error.Conflict("site_code_taken", "Code");
             var site = new Site { TenantId = tenantId, Id = Guid.CreateVersion7(), Code = clean, Name = name.Trim() };
             scope.Db.Sites.Add(site);
-            scope.Db.Locations.Add(Ledger.NewSellable(tenantId, site.Id));
+            scope.Db.Locations.AddRange(Places.ForNewSite(tenantId, site.Id));
             scope.Audit("site.added", clean, ("name", site.Name));
             return site.Id;
         }, cancel);
@@ -164,8 +171,9 @@ public sealed partial class Sites(TenantGate gate)
             if (site is null) return Error.NotFound;
             if (site.Active == active) return true;
             if (!active && await scope.Db.Balances.AnyAsync(b => b.Location.SiteId == siteId && b.OnHand > 0, cancel)) return Error.Conflict("site_has_stock");
-            if (!active && await scope.Db.Documents.Where(d => d.SiteId == siteId && d.State == DocumentState.Draft).Select(d => d.Number).Concat(scope.Db.StockCounts.Where(c => c.SiteId == siteId && (c.State == CountState.Counting || c.State == CountState.Review)).Select(c => c.Number)).OrderBy(n => n).Take(5).ToListAsync(cancel) is { Count: > 0 } unfinished)
+            if (!active && await Places.OpenWorkAsync(scope.Db, d => d.SiteId == siteId || d.ToSiteId == siteId, c => c.SiteId == siteId, cancel) is { Count: > 0 } unfinished)
                 return Error.Conflict("site_has_work", names: unfinished);
+            if (!active && (await Transfers.OpenAsync(scope, null, cancel)).Where(t => t.To.Id == siteId).Select(t => t.Number).Take(5).ToList() is { Count: > 0 } arriving) return Error.Conflict("site_expects", names: arriving);
             if (!active && !await scope.Db.Sites.AnyAsync(s => s.Active && s.Id != siteId, cancel)) return Error.Conflict("last_site");
             site.Active = active;
             scope.Audit(active ? "site.reopened" : "site.closed", site.Code);

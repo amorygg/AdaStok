@@ -18,6 +18,8 @@
         WorkKind.CountIt => $"counts/{item.Id}",
         WorkKind.ReviewCount => $"counts/{item.Id}/review",
         WorkKind.HoldDue => $"reservations/{item.Id}",
+        WorkKind.Decide => "set-aside",
+        WorkKind.Arriving or WorkKind.LateTransfer => $"transfers/{item.Id}",
         _ => $"drafts/{item.Id}",
     };
 
@@ -27,6 +29,10 @@
         WorkKind.ReviewCount => L($"Check the count by {item.Detail}", $"Periksa hitungan {item.Detail}"),
         WorkKind.Receive => L($"Finish the delivery from {item.Detail}", $"Selesaikan penerimaan dari {item.Detail}"),
         WorkKind.Reserve => L("Finish the reservation", "Selesaikan pesanan pelanggan") + For(item),
+        WorkKind.Move => L("Finish moving goods", "Selesaikan pemindahan barang"),
+        WorkKind.Arriving => L($"Receive the goods from {item.Detail}", $"Terima barang dari {item.Detail}"),
+        WorkKind.LateTransfer => L($"Goods sent to {item.Detail} are late", $"Barang ke {item.Detail} terlambat"),
+        WorkKind.Decide => L($"Decide about {item.Detail} goods set aside", $"Putuskan {item.Detail} barang yang disisihkan"),
         WorkKind.HoldDue => L("Last day of the reservation", "Hari terakhir pesanan") + For(item),
         _ => L("Finish taking goods out", "Selesaikan barang keluar"),
     };

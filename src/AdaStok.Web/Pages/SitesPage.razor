@@ -1,6 +1,6 @@
 <Frame Shell="Shell" Title="@L("Sites", "Lokasi")">
     <Done Code="@Done" />
-    <Problem Error="Error" />
+    <Problem Error="Error" LinkToField="@(At is null)" />
     <ul class="rows">
         @foreach (var site in View.Sites)
         {
@@ -11,6 +11,37 @@
                     <AntiforgeryToken />
                     <button class="secondary" aria-label="@(site.Active ? L($"Close {site.Name}", $"Tutup {site.Name}") : L($"Reopen {site.Name}", $"Buka kembali {site.Name}"))">@(site.Active ? L("Close", "Tutup") : L("Reopen", "Buka kembali"))</button>
                 </form>
+                @if (site.Active)
+                {
+                    <details open="@(At == site.Id)">
+                        <summary>@(PlacesOf(site) is { Count: > 0 } known ? L($"Storage places: {known.Count + 1}", $"Tempat simpan: {known.Count + 1}") : L("Add a back room or another shelf", "Tambah gudang belakang atau rak lain"))</summary>
+                        <p>@L("One place is enough for most shops. Add another only if you want to know how much is where inside this site.", "Satu tempat cukup untuk kebanyakan toko. Tambah hanya jika Anda ingin tahu jumlah di setiap tempat di lokasi ini.")</p>
+                        @if (PlacesOf(site).Count > 0)
+                        {
+                            <ul>
+                                <li class="place"><span>@L("Main shelf", "Rak utama")</span></li>
+                                @foreach (var place in PlacesOf(site))
+                                {
+                                    <li class="place">
+                                        <span>@place.Code · @place.Name @if (!place.Active) { <span class="state">@L("Closed", "Tutup")</span> }</span>
+                                        <form method="post" action="/b/@Shell.TenantId/places/@place.Id/@(place.Active ? "close" : "reopen")">
+                                            <AntiforgeryToken />
+                                            <button class="quiet">@(place.Active ? L("Close", "Tutup") : L("Reopen", "Buka kembali"))<span class="unseen"> @place.Name</span></button>
+                                        </form>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        <form method="post" action="/b/@Shell.TenantId/sites/@site.Id/places">
+                            <AntiforgeryToken />
+                            <div class="pair">
+                                <Field Name="PlaceCode" Id="@($"code-{site.Id}")" Label="@L("Short code", "Kode singkat")" Value="@(At == site.Id ? Code : null)" Error="@(At == site.Id ? Error : null)" maxlength="12" autocapitalize="characters" required />
+                                <Field Name="PlaceName" Id="@($"name-{site.Id}")" Label="@L("Place name", "Nama tempat")" Value="@(At == site.Id ? Name : null)" Error="@(At == site.Id ? Error : null)" maxlength="60" required />
+                            </div>
+                            <button class="secondary">@L("Add place", "Tambah tempat")</button>
+                        </form>
+                    </details>
+                }
             </li>
         }
     </ul>
@@ -18,8 +49,8 @@
     <form method="post" action="/b/@Shell.TenantId/sites">
         <AntiforgeryToken />
         <div class="pair">
-            <Field Name="Code" Label="@L("Short code", "Kode singkat")" Value="@Code" Error="Error" maxlength="12" autocapitalize="characters" required />
-            <Field Name="Name" Label="@L("Site name", "Nama lokasi")" Value="@Name" Error="Error" maxlength="100" required />
+            <Field Name="Code" Label="@L("Short code", "Kode singkat")" Value="@(At is null ? Code : null)" Error="@(At is null ? Error : null)" maxlength="12" autocapitalize="characters" required />
+            <Field Name="Name" Label="@L("Site name", "Nama lokasi")" Value="@(At is null ? Name : null)" Error="@(At is null ? Error : null)" maxlength="100" required />
         </div>
         <button class="primary">@L("Add site", "Tambah lokasi")</button>
     </form>
@@ -32,4 +63,8 @@
     [Parameter] public string? Code { get; set; }
     [Parameter] public string? Name { get; set; }
     [Parameter] public string? Done { get; set; }
+    /// <summary>Set when the refused form was the one for a place in this site.</summary>
+    [Parameter] public Guid? At { get; set; }
+
+    private IReadOnlyList<PlaceView> PlacesOf(SiteView site) => [.. View.Places.Where(p => p.SiteId == site.Id)];
 }

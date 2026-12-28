@@ -18,8 +18,8 @@ internal static class WorkPages
             pages.MapGet("/" + path, (Guid tenant, HttpContext http, StockWork work, CancellationToken cancel) => ListAsync(tenant, kind, http, work, cancel));
             changes.MapPost("/" + path, async (Guid tenant, IFormCollection form, HttpContext http, StockWork work, CancellationToken cancel) =>
             {
-                var start = new StartWork(kind, form.Id("Site"), form.Day("OccurredOn"),
-                    form["Supplier"], form["SlipNo"], form["WithoutSlip"] == "on", form["Reason"], form["Note"]);
+                var (site, place) = form.Where("Site");
+                var start = new StartWork(kind, site, form.Day("OccurredOn"), form["Supplier"], form["SlipNo"], form["WithoutSlip"] == "on", form["Reason"], form["Note"], PlaceId: place);
                 var started = await work.StartAsync(http.User.Caller(), tenant, start, cancel);
                 return Reply.CanCorrect(started.Result.Error) ? await ListAsync(tenant, kind, http, work, cancel, started.Result.Error, start)
                     : Reply.Show(http, started, s => Results.LocalRedirect(s.State == DocumentState.Draft ? $"/b/{tenant}/drafts/{s.DocumentId}{(s.SeenBefore ? "?done=slip_open" : "")}" : $"/b/{tenant}/documents/{s.DocumentId}?done=slip_seen"));
@@ -40,6 +40,23 @@ internal static class WorkPages
                     : Reply.Show(http, visit, value => Results.LocalRedirect($"/b/{tenant}/{next(step, value)}"));
             });
 
+        // Remove, damaged and refused are buttons of the quantity form, so what was typed on the other lines is saved first.
+        changes.MapPost("/drafts/{draft:guid}/quantities", async (Guid tenant, Guid draft, IFormCollection form, HttpContext http, StockWork work, CancellationToken cancel) =>
+        {
+            var (caller, typed) = (http.User.Caller(), form.Quantities());
+            var (act, line) = form["Act"].ToString().Split('/') is [var name, var id] && Guid.TryParse(id, out var at) ? (name, at) : ("", Guid.Empty);
+            if (act == "remove") typed.Remove(line);
+            var saved = await work.SetQuantitiesAsync(caller, tenant, draft, typed, cancel);
+            if (saved.Result.Error is { Code: "work_closed" }) return Results.LocalRedirect($"/b/{tenant}/documents/{draft}?done=already_saved");
+            if (Reply.CanCorrect(saved.Result.Error)) return await DraftAsync(tenant, draft, http, work, cancel, error: saved.Result.Error, typed: typed);
+            if (!saved.Result.Ok) return Reply.Refuse(http, saved.Shell, saved.Result.Error!);
+            if (act == "remove") return Reply.Show(http, await work.RemoveLineAsync(caller, tenant, draft, line, cancel), _ => Results.LocalRedirect($"/b/{tenant}/drafts/{draft}?done=line_removed"));
+            if (!Enum.TryParse<Condition>(act, out var condition)) return Results.LocalRedirect(form["Next"] == "review" ? $"/b/{tenant}/drafts/{draft}/review" : $"/b/{tenant}/drafts/{draft}?done=quantities_saved");
+            var split = await work.SplitAsync(caller, tenant, draft, line, condition, cancel);
+            if (Reply.CanCorrect(split.Result.Error)) return await DraftAsync(tenant, draft, http, work, cancel, error: split.Result.Error);
+            if (split.Result is not { Ok: true, Value: { } part }) return Reply.Refuse(http, split.Shell, split.Result.Error!);
+            return part.LineId is { } added ? Results.LocalRedirect($"/b/{tenant}/drafts/{draft}?done=line_added&line={added}") : await DraftAsync(tenant, draft, http, work, cancel, scan: part);
+        });
         changes.MapPost("/drafts/{draft:guid}/scan", async (Guid tenant, Guid draft, IFormCollection form, HttpContext http, StockWork work, CancellationToken cancel) =>
         {
             var visit = await work.ScanAsync(http.User.Caller(), tenant, draft, form["Text"], Guid.TryParse(form["ScanKey"], out var key) ? key : Guid.NewGuid(), cancel);
@@ -56,9 +73,7 @@ internal static class WorkPages
                 _ => await DraftAsync(tenant, draft, http, work, cancel, scan: scan),
             };
         });
-        Change("lines", s => s.Work.AddPackAsync(s.Caller, s.Tenant, s.Draft, s.Form.Id("Pack"), s.Cancel), (s, r) => $"drafts/{s.Draft}?done=line_added&line={r.LineId}");
-        Change("quantities", s => s.Work.SetQuantitiesAsync(s.Caller, s.Tenant, s.Draft, s.Form.Quantities(), s.Cancel), (s, _) => s["Next"] == "review" ? $"drafts/{s.Draft}/review" : $"drafts/{s.Draft}?done=quantities_saved");
-        Change("lines/{line:guid}/remove", s => s.Work.RemoveLineAsync(s.Caller, s.Tenant, s.Draft, s.Line, s.Cancel), (s, _) => $"drafts/{s.Draft}?done=line_removed");
+        Change("lines", s => s.Work.AddPackAsync(s.Caller, s.Tenant, s.Draft, s.Form.Id("Pack"), Part(s.Form), s.Cancel), (s, r) => $"drafts/{s.Draft}?done=line_added&line={r.LineId}");
         Change("lines/{line:guid}/undo", s => s.Work.UndoScanAsync(s.Caller, s.Tenant, s.Draft, s.Line, s.Cancel), (s, _) => $"drafts/{s.Draft}?done=scan_undone");
         Change("mode", s => s.Work.SetScanModeAsync(s.Caller, s.Tenant, s.Draft, s["AddsOne"] == "on", s.Cancel), (s, _) => $"drafts/{s.Draft}");
         Change("take-over", s => s.Work.TakeOverAsync(s.Caller, s.Tenant, s.Draft, s["TakeOverReason"], s.Cancel), (s, _) => $"drafts/{s.Draft}?done=taken_over_work");
@@ -84,6 +99,8 @@ internal static class WorkPages
                 : Reply.Show(http, visit, id => Results.LocalRedirect($"/b/{tenant}/drafts/{id}?done=copied"));
         });
     }
+
+    private static Condition Part(IFormCollection form) => Enum.TryParse<Condition>(form["Condition"], out var condition) ? condition : Condition.Good;
 
     private sealed record Step(StockWork Work, Caller Caller, Guid Tenant, Guid Draft, Guid Line, IFormCollection Form, CancellationToken Cancel)
     {

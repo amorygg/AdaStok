@@ -9,7 +9,7 @@
                 <li>
                     <span class="bin code">@count.SiteCode</span>
                     <div class="grow">
-                        <a href="/b/@Shell.TenantId/counts/@count.Id">@count.Number, @L($"{count.Items} items", $"{count.Items} barang")</a>
+                        <a href="/b/@Shell.TenantId/counts/@count.Id">@count.Number, @(count.Place.IsMain ? "" : $"{Lang.Place(count.Place)}, ")@L($"{count.Items} items", $"{count.Items} barang")</a>
                         <p class="hint">@(count.Mine ? L("You are counting", "Anda yang menghitung") : L($"{count.Counter} is counting", $"{count.Counter} yang menghitung")) · @At(count.CreatedAt, Shell.TimeZone)</p>
                     </div>
                     <span class="state">@(count.State == CountState.Review ? L("Waiting for approval", "Menunggu persetujuan") : L("Being counted", "Sedang dihitung"))</span>
@@ -21,13 +21,7 @@
     <form method="post" action="/b/@Shell.TenantId/counts">
         <AntiforgeryToken />
         <div class="pair">
-            <div class="field">
-                <label for="Site">@L("Where?", "Di mana?")</label>
-                <select id="Site" name="Site" required>
-                    @if (View.Sites.Count > 1) { <option value="">@L("Choose a site", "Pilih lokasi")</option> }
-                    @foreach (var site in View.Sites) { <option value="@site.Id" selected="@(site.Id == Typed?.SiteId)">@site.Code · @site.Name</option> }
-                </select>
-            </div>
+            <PlaceField Sites="View.Sites" Places="View.Places" Chosen="@PlaceField.Value(Typed?.SiteId, Typed?.PlaceId)" Label="@L("Where?", "Di mana?")" />
             <div class="field">
                 <label for="Counter">@L("Who counts?", "Siapa yang menghitung?")</label>
                 <select id="Counter" name="Counter" required>
@@ -60,7 +54,7 @@
             {
                 <li>
                     <span class="bin code">@count.SiteCode</span>
-                    <div class="grow"><a href="/b/@Shell.TenantId/counts/@count.Id/review">@count.Number, @L($"{count.Items} items", $"{count.Items} barang")</a><p class="hint">@count.Counter · @At(count.CreatedAt, Shell.TimeZone)</p></div>
+                    <div class="grow"><a href="/b/@Shell.TenantId/counts/@count.Id/review">@count.Number, @(count.Place.IsMain ? "" : $"{Lang.Place(count.Place)}, ")@L($"{count.Items} items", $"{count.Items} barang")</a><p class="hint">@count.Counter · @At(count.CreatedAt, Shell.TimeZone)</p></div>
                     <span class="state">@(count.State == CountState.Agreed ? L("Everything matched", "Semua cocok") : L("Corrected", "Dikoreksi"))</span>
                 </li>
             }

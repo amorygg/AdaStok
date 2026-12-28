@@ -3,6 +3,7 @@ using AdaStok.Core;
 using AdaStok.Core.Settings;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Mail;
+using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using AdaStok.Web.Pages;
 using Microsoft.AspNetCore.Identity;
@@ -59,6 +60,18 @@ internal static class Businesses
             var added = await sites.AddAsync(http.User.Caller(), tenant, code, name, cancel);
             return Reply.CanCorrect(added.Result.Error) ? await SitesAsync(tenant, http, sites, cancel, added.Result.Error, code, name)
                 : Reply.Show(http, added, _ => Results.LocalRedirect($"/b/{tenant}/sites?done=added"));
+        });
+        changes.MapPost("/sites/{site:guid}/places", async (Guid tenant, Guid site, IFormCollection form, HttpContext http, Sites sites, Places places, CancellationToken cancel) =>
+        {
+            var added = await places.AddAsync(http.User.Caller(), tenant, site, form["PlaceCode"], form["PlaceName"], cancel);
+            return Reply.CanCorrect(added.Result.Error) ? await SitesAsync(tenant, http, sites, cancel, added.Result.Error, form["PlaceCode"], form["PlaceName"], at: site)
+                : Reply.Show(http, added, _ => Results.LocalRedirect($"/b/{tenant}/sites?done=place_added"));
+        });
+        changes.MapPost("/places/{place:guid}/{change:regex(^(close|reopen)$)}", async (Guid tenant, Guid place, string change, HttpContext http, Sites sites, Places places, CancellationToken cancel) =>
+        {
+            var changed = await places.SetActiveAsync(http.User.Caller(), tenant, place, change == "reopen", cancel);
+            return Reply.CanCorrect(changed.Result.Error) ? await SitesAsync(tenant, http, sites, cancel, changed.Result.Error)
+                : Reply.Show(http, changed, _ => Results.LocalRedirect($"/b/{tenant}/sites?done=place_{change}"));
         });
         changes.MapPost("/sites/{site:guid}/{change:regex(^(close|reopen)$)}", async (Guid tenant, Guid site, string change, HttpContext http, Sites sites, CancellationToken cancel) =>
         {
@@ -143,10 +156,10 @@ internal static class Businesses
             error is null ? 200 : error.Kind == ErrorKind.NotFound ? 404 : 403);
     }
 
-    private static async Task<IResult> SitesAsync(Guid tenant, HttpContext http, Sites sites, CancellationToken cancel, Error? error = null, string? code = null, string? name = null, string? done = null)
+    private static async Task<IResult> SitesAsync(Guid tenant, HttpContext http, Sites sites, CancellationToken cancel, Error? error = null, string? code = null, string? name = null, string? done = null, Guid? at = null)
     {
         var visit = await sites.ListAsync(http.User.Caller(), tenant, cancel);
-        return Reply.Show(http, visit, view => Reply.Page<SitesPage>(new { visit.Shell, View = view, Error = error, Code = code, Name = name, Done = done }, error is null ? 200 : Reply.StatusOf(error)));
+        return Reply.Show(http, visit, view => Reply.Page<SitesPage>(new { visit.Shell, View = view, Error = error, Code = code, Name = name, At = at, Done = done }, error is null ? 200 : Reply.StatusOf(error)));
     }
 
     private static async Task<IResult> PeopleAsync(Guid tenant, HttpContext http, People people, CancellationToken cancel, Error? error = null,

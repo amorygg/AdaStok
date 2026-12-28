@@ -2,6 +2,7 @@ using System.Data;
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Settings;
+using AdaStok.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -23,7 +24,7 @@ public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySit
 public sealed record SiteView(Guid Id, string Code, string Name, bool Active);
 
 /// <summary>What every business page shows around its content.</summary>
-public sealed record Shell(Guid TenantId, string BusinessName, string MemberName, string TimeZone, string Locale, IReadOnlySet<string> Permissions, IReadOnlyList<SiteView> Sites, IReadOnlySet<string> Modules);
+public sealed record Shell(Guid TenantId, string BusinessName, string MemberName, string TimeZone, string Locale, IReadOnlySet<string> Permissions, IReadOnlyList<SiteView> Sites, IReadOnlySet<string> Modules, bool ManyPlaces);
 
 public sealed record Visit<T>(Shell? Shell, Outcome<T> Result);
 
@@ -198,7 +199,8 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
         var sites = await scope.Db.Sites.AsNoTracking().Where(s => s.Active && (everywhere || ids.Contains(s.Id)))
             .OrderBy(s => s.Code).Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel);
         return new(scope.TenantId, scope.Business.DisplayName, scope.Member.DisplayName, scope.Settings.TimeZone, scope.Settings.Locale,
-            scope.Grants.SelectMany(g => g.Permissions).ToHashSet(), sites, scope.Settings.Modules.ToHashSet());
+            scope.Grants.SelectMany(g => g.Permissions).ToHashSet(), sites, scope.Settings.Modules.ToHashSet(),
+            await scope.Db.Locations.AnyAsync(l => l.Active && !l.IsMain && l.Kind == LocationKind.Sellable, cancel));
     }
 
     private static Task BindAsync(TenantDb db, Guid tenantId, CancellationToken cancel) =>

@@ -198,21 +198,21 @@ public sealed class CountTests(TestDatabase db)
         Assert.True(seen.MayCorrect);
         Task<Visit<Guid>> Correct(Person who, string counted, long version, Guid? key = null, string reason = "Pecah saat dibuka") => db.Counts.CorrectAsync(who.Caller, shop.Id, sku, shop.Site, counted, reason, version, key ?? Guid.NewGuid());
 
-        Expect.Fails(await Correct(citra, "49", seen.Version), "permission_needed");
-        Expect.Fails(await Correct(dewi, "49", seen.Version), "other_person_needed");
-        Expect.Fails(await Correct(shop.Owner, "49", seen.Version, reason: " "), "note_required");
-        Expect.Fails(await Correct(shop.Owner, "50", seen.Version), "no_difference");
-        Expect.Fails(await Correct(shop.Owner, "001200", seen.Version), "quantity_is_code");
+        Expect.Fails(await Correct(citra, "49", seen.Place.Version), "permission_needed");
+        Expect.Fails(await Correct(dewi, "49", seen.Place.Version), "other_person_needed");
+        Expect.Fails(await Correct(shop.Owner, "49", seen.Place.Version, reason: " "), "note_required");
+        Expect.Fails(await Correct(shop.Owner, "50", seen.Place.Version), "no_difference");
+        Expect.Fails(await Correct(shop.Owner, "001200", seen.Place.Version), "quantity_is_code");
         var key = Guid.NewGuid();
-        var twice = new[] { await Correct(shop.Owner, "49", seen.Version, key), await Correct(shop.Owner, "49", seen.Version, key) };
+        var twice = new[] { await Correct(shop.Owner, "49", seen.Place.Version, key), await Correct(shop.Owner, "49", seen.Place.Version, key) };
         Assert.Equal(twice[0].Result.Value, twice[1].Result.Value);
-        Expect.Fails(await Correct(shop.Owner, "40", seen.Version), "stock_moved");
+        Expect.Fails(await Correct(shop.Owner, "40", seen.Place.Version), "stock_moved");
         Assert.Equal(49, await shop.OnHandAsync("AA-01"));
 
         var settings = (await db.Settings.GetAsync(shop.Owner.Caller, shop.Id)).Result.Value;
         await OkAsync(db.Settings.PublishAsync(shop.Owner.Caller, shop.Id, settings.Revision, settings.Current with { SeparateReviewer = true }));
         Assert.False((await shop.StockAsync("AA-01")).MayCorrect);
-        Expect.Fails(await Correct(shop.Owner, "48", (await shop.StockAsync("AA-01")).Version), "other_person_needed");
+        Expect.Fails(await Correct(shop.Owner, "48", (await shop.StockAsync("AA-01")).Place.Version), "other_person_needed");
     }
 
     [Fact]

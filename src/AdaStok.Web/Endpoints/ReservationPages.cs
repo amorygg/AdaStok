@@ -16,7 +16,8 @@ internal static class ReservationPages
         pages.MapGet("/reservations", (Guid tenant, HttpContext http, Reservations reservations, CancellationToken cancel) => ListAsync(tenant, http, reservations, cancel));
         changes.MapPost("/reservations", async (Guid tenant, IFormCollection form, HttpContext http, StockWork work, Reservations reservations, CancellationToken cancel) =>
         {
-            var start = new StartWork(DocumentKind.Hold, form.Id("Site"), null, Party: form["Party"], DueOn: form.Day("DueOn"));
+            var (site, place) = form.Where("Site");
+            var start = new StartWork(DocumentKind.Hold, site, null, Party: form["Party"], DueOn: form.Day("DueOn"), PlaceId: place);
             var visit = await work.StartAsync(http.User.Caller(), tenant, start, cancel);
             return Reply.CanCorrect(visit.Result.Error) ? await ListAsync(tenant, http, reservations, cancel, visit.Result.Error, start)
                 : Reply.Show(http, visit, s => Results.LocalRedirect($"/b/{tenant}/drafts/{s.DocumentId}"));
@@ -34,6 +35,12 @@ internal static class ReservationPages
             var visit = await reservations.ReleaseAsync(http.User.Caller(), tenant, hold, typed, form["ReleaseReason"], form.Id("CommandKey"), cancel);
             return Reply.CanCorrect(visit.Result.Error) ? await GetAsync(tenant, hold, http, reservations, cancel, error: visit.Result.Error, typed: typed)
                 : Reply.Show(http, visit, _ => Results.LocalRedirect($"/b/{tenant}/reservations/{hold}?done=hold_released"));
+        });
+        changes.MapPost("/reservations/{hold:guid}/move", async (Guid tenant, Guid hold, IFormCollection form, HttpContext http, Reservations reservations, CancellationToken cancel) =>
+        {
+            var visit = await reservations.MoveAsync(http.User.Caller(), tenant, hold, form.Id("Kept"), form.Id("Place"), form.Id("CommandKey"), cancel);
+            return Reply.CanCorrect(visit.Result.Error) ? await GetAsync(tenant, hold, http, reservations, cancel, error: visit.Result.Error)
+                : Reply.Show(http, visit, _ => Results.LocalRedirect($"/b/{tenant}/reservations/{hold}?done=hold_moved"));
         });
         changes.MapPost("/reservations/{hold:guid}/extend", async (Guid tenant, Guid hold, IFormCollection form, HttpContext http, Reservations reservations, CancellationToken cancel) =>
         {

@@ -4,6 +4,37 @@
         @if (View.Stock is { } here && WorkText.Shelf(here, View.Item.BaseUnit, Shell.Locale) is { } shelf) { <p>@shelf.</p> }
         <p>@View.Item.Code, @View.Site.Name@(Boxes() is { } boxes ? $". {L("That is", "Itu sama dengan")} {boxes}." : ".")</p>
     </section>
+    @if (View.Places.Count(p => p.Place.Kind == LocationKind.Sellable) > 1 || View.Stock?.SetAside > 0)
+    {
+        <h2>@L("Where it is", "Letaknya")</h2>
+        <ul class="rows">
+            @foreach (var at in View.Places)
+            {
+                <li>
+                    <span class="grow">@if (at.Place.Id == View.Place.Place.Id) { <strong>@Lang.Place(at.Place)</strong> } else { <a href="@Url?site=@View.Site.Id&place=@at.Place.Id">@Lang.Place(at.Place)</a> }</span>
+                    <strong>@(at.Stock is { } there ? Quantity(there.OnHand, View.Item.BaseUnit, Shell.Locale) : L("Hidden", "Disembunyikan"))</strong>
+                </li>
+            }
+        </ul>
+        @if (View.Stock?.SetAside > 0 && Shell.Permissions.Contains(Permissions.Move)) { <p><a href="/b/@Shell.TenantId/set-aside">@L("Decide about the goods set aside", "Putuskan barang yang disisihkan")</a></p> }
+    }
+    @if (View.Incoming.Count > 0)
+    {
+        <h2>@L("On the way, not stock yet", "Dalam perjalanan, belum jadi stok")</h2>
+        <ul class="rows">
+            @foreach (var due in View.Incoming)
+            {
+                <li>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/documents/@due.Id">@due.From</a>
+                        @if (due.Late) { <span class="state">@L("Late", "Terlambat")</span> }
+                        <p class="hint">@due.Number · @L($"expected {Day(due.Due)}", $"perkiraan tiba {Day(due.Due)}")</p>
+                    </div>
+                    <strong>@Quantity(due.Quantity, View.Item.BaseUnit, Shell.Locale)</strong>
+                </li>
+            }
+        </ul>
+    }
     @if (View.Reservations.Count > 0)
     {
         <h2>@L("Reserved for customers", "Dipesan pelanggan")</h2>
@@ -34,7 +65,7 @@
             }
         </ul>
     }
-    <h2>@L("Why this number", "Asal angka ini")</h2>
+    <h2>@(View.Places.Count > 1 && (Many || View.Place.Place.Kind != LocationKind.Sellable) ? L($"What changed: {Lang.Place(View.Place.Place)}", $"Perubahan: {Lang.Place(View.Place.Place)}") : L("Why this number", "Asal angka ini"))</h2>
     @if (View.Stock is null)
     {
         <p>@L("The history appears again after you hand in the count.", "Riwayat muncul lagi setelah Anda menyerahkan hitungan.")</p>
@@ -61,8 +92,8 @@
         </table>
     }
     <p class="actions">
-        @if (Older) { <a class="button secondary" href="@Url?site=@View.Site.Id">@L("Newest changes", "Perubahan terbaru")</a> }
-        @if (View.NextBefore is { } next) { <a class="button secondary" href="@Url?site=@View.Site.Id&before=@next">@L("Older changes", "Perubahan lebih lama")</a> }
+        @if (Older) { <a class="button secondary" href="@Url?site=@View.Site.Id&place=@View.Place.Place.Id">@L("Newest changes", "Perubahan terbaru")</a> }
+        @if (View.NextBefore is { } next) { <a class="button secondary" href="@Url?site=@View.Site.Id&place=@View.Place.Place.Id&before=@next">@L("Older changes", "Perubahan lebih lama")</a> }
     </p>
     @if (View.MayCorrect)
     {
@@ -70,12 +101,12 @@
             <summary>@L("Correct this stock", "Koreksi stok ini")</summary>
             <form method="post" action="@Url/correct">
                 <AntiforgeryToken />
-                <input type="hidden" name="Site" value="@View.Site.Id" />
-                <input type="hidden" name="StockVersion" value="@View.Version" />
+                <input type="hidden" name="Site" value="@View.Site.Id/@View.Place.Place.Id" />
+                <input type="hidden" name="StockVersion" value="@View.Place.Version" />
                 <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
                 <p>@L("For an owner working alone. The history shows that nobody else checked it. With staff, use a stock count instead.", "Untuk pemilik yang bekerja sendiri. Riwayat menunjukkan bahwa tidak ada orang lain yang memeriksanya. Jika punya petugas, gunakan hitungan stok.")</p>
                 <Problem Error="Error" LinkToField="false" />
-                <Field Name="Counted" Label="@L($"How many {Unit(View.Item.BaseUnit)} are there at {View.Site.Name}?", $"Ada berapa {Unit(View.Item.BaseUnit)} di {View.Site.Name}?")" Value="@Counted" Error="Error" inputmode="decimal" autocomplete="off" required />
+                <Field Name="Counted" Label="@L($"How many {Unit(View.Item.BaseUnit)} are there at {Spot}?", $"Ada berapa {Unit(View.Item.BaseUnit)} di {Spot}?")" Value="@Counted" Error="Error" inputmode="decimal" autocomplete="off" required />
                 <Field Name="Reason" Label="@L("What explains the difference?", "Apa penyebab selisihnya?")" Value="@Reason" Error="Error" maxlength="300" required />
                 <button class="secondary">@L("Save the correction", "Simpan koreksi")</button>
             </form>
@@ -98,6 +129,8 @@
     [Parameter] public string? Reason { get; set; }
 
     private string Url => $"/b/{Shell.TenantId}/stock/{View.Item.Id}";
+    private bool Many => View.Places.Count(p => p.Place.Kind == LocationKind.Sellable) > 1;
+    private string Spot => Many ? $"{View.Site.Name}, {Lang.Place(View.Place.Place)}" : View.Site.Name;
     private string Held(decimal change) => $"{Signed(change, Shell.Locale)} {L("reserved", "dipesan")}";
 
     /// <summary>The same quantity in boxes and loose units, using the scanned pack or the largest current one.</summary>

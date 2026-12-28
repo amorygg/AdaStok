@@ -16,8 +16,9 @@ internal static class CountPages
         pages.MapGet("/counts", (Guid tenant, HttpContext http, Counts counts, CancellationToken cancel) => ListAsync(tenant, http, counts, cancel));
         changes.MapPost("/counts", async (Guid tenant, IFormCollection form, HttpContext http, Counts counts, CancellationToken cancel) =>
         {
-            var start = new StartCount(Guid.TryParse(form["Site"], out var site) ? site : Guid.Empty, Guid.TryParse(form["Counter"], out var counter) ? counter : null,
-                Enum.TryParse<CountWhat>(form["What"], out var what) ? what : CountWhat.InStock, form["Category"], form["Strict"] == "on");
+            var (site, place) = form.Where("Site");
+            var start = new StartCount(site, Guid.TryParse(form["Counter"], out var counter) ? counter : null,
+                Enum.TryParse<CountWhat>(form["What"], out var what) ? what : CountWhat.InStock, form["Category"], form["Strict"] == "on", place);
             var visit = await counts.StartAsync(http.User.Caller(), tenant, start, cancel);
             return Reply.CanCorrect(visit.Result.Error) ? await ListAsync(tenant, http, counts, cancel, visit.Result.Error, start)
                 : Reply.Show(http, visit, id => Results.LocalRedirect($"/b/{tenant}/counts/{id}"));
@@ -71,9 +72,9 @@ internal static class CountPages
         });
         changes.MapPost("/stock/{item:guid}/correct", async (Guid tenant, Guid item, IFormCollection form, HttpContext http, Counts counts, StockViews stock, CancellationToken cancel) =>
         {
-            var site = Guid.TryParse(form["Site"], out var id) ? id : Guid.Empty;
-            var visit = await counts.CorrectAsync(http.User.Caller(), tenant, item, site, form["Counted"], form["Reason"], long.TryParse(form["StockVersion"], out var version) ? version : -1, Guid.TryParse(form["CommandKey"], out var key) ? key : Guid.Empty, cancel);
-            return Reply.CanCorrect(visit.Result.Error) ? await StockPages.ItemAsync(tenant, item, site, http, stock, cancel, error: visit.Result.Error, typed: (form["Counted"], form["Reason"]))
+            var (site, place) = form.Where("Site");
+            var visit = await counts.CorrectAsync(http.User.Caller(), tenant, item, site, form["Counted"], form["Reason"], long.TryParse(form["StockVersion"], out var version) ? version : -1, form.Id("CommandKey"), place, cancel);
+            return Reply.CanCorrect(visit.Result.Error) ? await StockPages.ItemAsync(tenant, item, site, http, stock, cancel, place: place, error: visit.Result.Error, typed: (form["Counted"], form["Reason"]))
                 : Reply.Show(http, visit, document => Results.LocalRedirect($"/b/{tenant}/documents/{document}?done=work_saved"));
         });
     }

@@ -1,0 +1,70 @@
+<Frame Shell="Shell" Title="@L("Move goods", "Pindah barang")">
+    <Problem Error="Error" Title="@L("Not started", "Belum dimulai")" />
+    @if (View.Arriving.Count > 0)
+    {
+        <h2>@L("Arriving here", "Menuju ke sini")</h2>
+        @Transfers(View.Arriving, t => L($"From {t.From.Name}", $"Dari {t.From.Name}"), t => t.To.Code)
+    }
+    @if (View.Sent.Count > 0)
+    {
+        <h2>@L("Sent from here, not all arrived", "Dikirim dari sini, belum semua tiba")</h2>
+        @Transfers(View.Sent, t => L($"To {t.To.Name}", $"Ke {t.To.Name}"), t => t.From.Code)
+    }
+    @if (View.Work.Drafts.Count > 0)
+    {
+        <h2>@L("Unfinished", "Belum selesai")</h2>
+        <WorkRows Shell="Shell" Rows="View.Work.Drafts" Path="drafts" />
+    }
+    <h2>@L("Start a move", "Mulai pemindahan")</h2>
+    <form method="post" action="/b/@Shell.TenantId/moves">
+        <AntiforgeryToken />
+        <PlaceField Sites="View.Work.Sites" Places="View.Work.Places" Chosen="@PlaceField.Value(Typed?.SiteId, Typed?.PlaceId)" Label="@L("Where are the goods now?", "Barangnya di mana sekarang?")" />
+        <div class="field">
+            <label for="To">@L("Where do they go?", "Dipindah ke mana?")</label>
+            <select id="To" name="To" required>
+                <option value="">@L("Choose a place", "Pilih tempat")</option>
+                @foreach (var site in View.Work.Sites)
+                {
+                    @foreach (var place in View.Work.Places.Where(p => p.SiteId == site.Id && p.Kind == LocationKind.Sellable)) { <option value="@site.Id/@place.Id" selected="@(place.Id == Typed?.ToPlaceId)">@site.Code · @Lang.Place(place)</option> }
+                }
+                @foreach (var site in View.Destinations) { <option value="@site.Id" selected="@(site.Id == Typed?.ToSiteId)">@site.Code · @site.Name, @L("another site", "lokasi lain")</option> }
+                <option value="aside" selected="@(Typed?.Aside == true)">@L("Set aside, not for sale", "Disisihkan, tidak dijual")</option>
+            </select>
+        </div>
+        <Field Name="Note" Label="@L("Why? Needed when you set goods aside", "Mengapa? Wajib jika disisihkan")" Value="@Typed?.Note" Error="Error" maxlength="300" />
+        <Field Name="OccurredOn" Label="@L("Date", "Tanggal")" Type="date" Value="@((Typed?.OccurredOn ?? View.Work.Today).ToString("yyyy-MM-dd"))" max="@View.Work.Today.ToString("yyyy-MM-dd")" Error="Error" required />
+        @if (View.Destinations.Count > 1)
+        {
+            <Field Name="DueOn" Label="@L("Expected to arrive, for another site", "Perkiraan tiba, untuk lokasi lain")" Type="date" Value="@((Typed?.DueOn ?? View.Work.Today.AddDays(1)).ToString("yyyy-MM-dd"))" min="@View.Work.Today.ToString("yyyy-MM-dd")" Error="Error" />
+        }
+        <button class="primary">@L("Choose the goods", "Pilih barang")</button>
+    </form>
+    @if (View.Work.Recent.Count > 0)
+    {
+        <h2>@L("Recently saved", "Baru disimpan")</h2>
+        <WorkRows Shell="Shell" Rows="View.Work.Recent" Path="documents" />
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public MoveList View { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public StartWork? Typed { get; set; }
+
+    private RenderFragment Transfers(IReadOnlyList<TransferRow> rows, Func<TransferRow, string> name, Func<TransferRow, string> site) =>
+        @<ul class="rows">
+            @foreach (var t in rows)
+            {
+                <li>
+                    <span class="bin code">@site(t)</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/transfers/@t.Id">@name(t)</a>
+                        @if (t.Late) { <span class="state">@L("Late", "Terlambat")</span> }
+                        <p>@string.Join(", ", t.OnTheWay.Take(4).Select(i => $"{Quantity(i.Remaining, i.Item.BaseUnit, Shell.Locale)} {ItemLine.Name(i.Item)}"))@(t.OnTheWay.Count > 4 ? L($" and {t.OnTheWay.Count - 4} more", $" dan {t.OnTheWay.Count - 4} lagi") : "")</p>
+                        <p class="hint">@t.Number · @L($"expected {Day(t.Due)}", $"perkiraan tiba {Day(t.Due)}")</p>
+                    </div>
+                </li>
+            }
+        </ul>;
+}

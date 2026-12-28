@@ -9,19 +9,19 @@ using Microsoft.EntityFrameworkCore;
 namespace AdaStok.Infrastructure.Stock;
 
 public enum CountWhat { InStock, Category, Pick }
-public sealed record StartCount(Guid SiteId, Guid? CounterId, CountWhat What, string? Category, bool Strict);
+public sealed record StartCount(Guid SiteId, Guid? CounterId, CountWhat What, string? Category, bool Strict, Guid? PlaceId = null);
 
-public sealed record CountRow(Guid Id, string Number, CountState State, string SiteCode, string Counter, bool Mine, int Items, DateTimeOffset CreatedAt);
+public sealed record CountRow(Guid Id, string Number, CountState State, string SiteCode, PlaceView Place, string Counter, bool Mine, int Items, DateTimeOffset CreatedAt);
 public sealed record CounterChoice(Guid MemberId, string Name, bool Me, IReadOnlyList<Guid> SiteIds);
-public sealed record CountList(IReadOnlyList<CountRow> Open, IReadOnlyList<CountRow> Closed, IReadOnlyList<SiteView> Sites, IReadOnlyList<CounterChoice> Counters, IReadOnlyList<string> Categories);
+public sealed record CountList(IReadOnlyList<CountRow> Open, IReadOnlyList<CountRow> Closed, IReadOnlyList<SiteView> Sites, IReadOnlyList<PlaceView> Places, IReadOnlyList<CounterChoice> Counters, IReadOnlyList<string> Categories);
 
 /// <summary>What the counter works with. It has no field for the expected quantity, so no screen or answer can show it.</summary>
 public sealed record SheetLine(Guid Id, ItemRow Item, IReadOnlyList<PackView> Packs, IReadOnlyDictionary<string, string> Entries, decimal? Counted, int Attempt, bool AddedByCounter);
-public sealed record CountSheet(Guid Id, string Number, CountState State, SiteView Site, string Counter, bool Mine, bool MayTakeOver, bool MayReview, bool MayDiscard, bool Strict, int Version, IReadOnlyList<SheetLine> Lines);
+public sealed record CountSheet(Guid Id, string Number, CountState State, SiteView Site, PlaceView? Place, string Counter, bool Mine, bool MayTakeOver, bool MayReview, bool MayDiscard, bool Strict, int Version, IReadOnlyList<SheetLine> Lines);
 
 public sealed record AttemptView(int Attempt, decimal Expected, decimal Counted, string CountedBy, DateTimeOffset CountedAt, AttemptOutcome Outcome);
 public sealed record ReviewLine(Guid Id, ItemRow Item, decimal Expected, decimal Counted, decimal Difference, string CountedBy, DateTimeOffset CountedAt, bool AddedByCounter, IReadOnlyList<AttemptView> Earlier);
-public sealed record CountReview(Guid Id, string Number, CountState State, SiteView Site, string Counter, int Version, IReadOnlyList<ReviewLine> Lines, bool MayApprove, bool CountedByMe, string? Reviewer, DateTimeOffset? ClosedAt, string? Reason, DocumentLink? Correction, bool Independent);
+public sealed record CountReview(Guid Id, string Number, CountState State, SiteView Site, PlaceView? Place, string Counter, int Version, IReadOnlyList<ReviewLine> Lines, bool MayApprove, bool CountedByMe, string? Reviewer, DateTimeOffset? ClosedAt, string? Reason, DocumentLink? Correction, bool Independent);
 
 /// <summary>
 /// Recount is above zero when stock moved and those items went back to the counter. Then nothing was posted.
@@ -46,13 +46,13 @@ public sealed class Counts(TenantGate gate)
             if (sites.Count == 0) return new Error(ErrorKind.Forbidden, "permission_needed", Permissions.SubmitCount);
             var ids = sites.Select(s => s.Id).ToList();
             var rows = await db.StockCounts.AsNoTracking().Where(c => ids.Contains(c.SiteId)).OrderByDescending(c => c.CreatedAt).Take(60)
-                .Select(c => new CountRow(c.Id, c.Number, c.State, c.Site.Code, c.Counter.DisplayName, c.CounterId == scope.Member.Id, db.CountLines.Count(l => l.CountId == c.Id), c.CreatedAt)).ToListAsync(cancel);
+                .Select(c => new CountRow(c.Id, c.Number, c.State, c.Site.Code, db.Locations.Where(l => l.Id == c.LocationId).Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).First(), c.Counter.DisplayName, c.CounterId == scope.Member.Id, db.CountLines.Count(l => l.CountId == c.Id), c.CreatedAt)).ToListAsync(cancel);
             var grants = (await TenantGate.ActiveGrantsAsync(db, scope.Now, null, cancel)).Where(g => g.Permissions.Contains(Permissions.SubmitCount)).ToList();
             var counters = grants.GroupBy(g => (g.MemberId, g.MemberName)).Select(m => new CounterChoice(m.Key.MemberId, m.Key.MemberName, m.Key.MemberId == scope.Member.Id,
                 m.Any(g => g.SiteId is null) ? ids : [.. m.Select(g => g.SiteId!.Value).Intersect(ids)])).Where(c => c.SiteIds.Count > 0).OrderByDescending(c => c.Me).ThenBy(c => c.Name).ToList();
             var categories = await db.Products.Where(p => p.Category != null).Select(p => p.Category!).Distinct().OrderBy(c => c).Take(200).ToListAsync(cancel);
             static bool Open(CountRow r) => r.State is CountState.Counting or CountState.Review;
-            return new CountList([.. rows.Where(Open)], [.. rows.Where(r => !Open(r) && r.State != CountState.Discarded).Take(15)], sites, counters, categories);
+            return new CountList([.. rows.Where(Open)], [.. rows.Where(r => !Open(r) && r.State != CountState.Discarded).Take(15)], sites, [.. (await Places.OfAsync(db, ids, cancel)).Where(p => p.Kind == LocationKind.Sellable)], counters, categories);
         }, cancel);
 
     public Task<Visit<Guid>> StartAsync(Caller caller, Guid tenantId, StartCount form, CancellationToken cancel = default) =>
@@ -65,7 +65,7 @@ public sealed class Counts(TenantGate gate)
             var rights = await TenantGate.ActiveGrantsAsync(db, scope.Now, counter, cancel);
             if (!rights.Any(g => g.Permissions.Contains(Permissions.SubmitCount) && (g.SiteId is null || g.SiteId == form.SiteId))) return Error.Invalid("counter_required", "Counter");
 
-            var location = await Ledger.SellableAsync(db, form.SiteId, cancel);
+            if (await Places.ShelfAsync(db, form.SiteId, form.PlaceId, cancel) is not { } location) return Error.Invalid("site_required", "Site");
             var chosen = form.What switch
             {
                 CountWhat.InStock => await db.Balances.Where(b => b.LocationId == location && b.OnHand > 0).Select(b => b.SkuId).OrderBy(s => s).Take(MostItems + 1).ToListAsync(cancel),
@@ -75,7 +75,7 @@ public sealed class Counts(TenantGate gate)
             if (chosen.Count > MostItems) return Error.Conflict("count_large", "What");
             if (chosen.Count == 0 && form.What != CountWhat.Pick) return Error.Conflict("count_nothing", "What");
             var number = await Ledger.NextCountNumberAsync(scope, cancel);
-            var count = new StockCount { TenantId = tenantId, Id = Guid.CreateVersion7(), Number = number, SiteId = form.SiteId, CreatedById = scope.Member.Id, CounterId = counter, Strict = form.Strict, CreatedAt = scope.Now };
+            var count = new StockCount { TenantId = tenantId, Id = Guid.CreateVersion7(), Number = number, SiteId = form.SiteId, LocationId = location, CreatedById = scope.Member.Id, CounterId = counter, Strict = form.Strict, CreatedAt = scope.Now };
             db.StockCounts.Add(count);
             await AddLinesAsync(scope, count, location, chosen, false, cancel);
             scope.Audit("count.started", number, ("rows", $"{chosen.Count}"), ("counter", rights[0].MemberName));
@@ -92,7 +92,7 @@ public sealed class Counts(TenantGate gate)
             var ids = lines.Select(l => l.SkuId).ToList();
             var items = (await Items.RowsAsync(scope.Db.Skus.Where(s => ids.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
             var packs = await Items.PacksAsync(scope.Db, ids, cancel);
-            return new CountSheet(count.Id, count.Number, count.State, new(count.SiteId, count.Site.Code, count.Site.Name, count.Site.Active), count.Counter.DisplayName, mine,
+            return new CountSheet(count.Id, count.Number, count.State, new(count.SiteId, count.Site.Code, count.Site.Name, count.Site.Active), await PlaceAsync(scope.Db, count, cancel), count.Counter.DisplayName, mine,
                 !mine && scope.Can(Permissions.SubmitCount, count.SiteId), scope.Can(Permissions.ApproveAdjustment, count.SiteId),
                 count.CreatedById == scope.Member.Id || scope.Can(Permissions.ApproveAdjustment, count.SiteId), count.Strict, count.Version,
                 // Only the counter gets the typed amounts. Someone looking on sees which items are done.
@@ -161,7 +161,7 @@ public sealed class Counts(TenantGate gate)
             var items = (await Items.RowsAsync(db.Skus.Where(s => ids.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
             var people = await PeopleAsync(scope, lines, cancel);
             var correction = await db.Documents.Where(d => d.CountId == countId).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleOrDefaultAsync(cancel);
-            return new CountReview(count.Id, count.Number, count.State, new(count.SiteId, count.Site.Code, count.Site.Name, count.Site.Active), count.Counter.DisplayName, count.Version,
+            return new CountReview(count.Id, count.Number, count.State, new(count.SiteId, count.Site.Code, count.Site.Name, count.Site.Active), await PlaceAsync(scope.Db, count, cancel), count.Counter.DisplayName, count.Version,
                 [.. lines.Select(l => new ReviewLine(l.Id, items[l.SkuId], l.Expected, l.Counted!.Value, l.Counted.Value - l.Expected, l.CountedBy!.DisplayName, l.CountedAt!.Value, l.AddedByCounter,
                     [.. attempts[l.Id].Select(a => new AttemptView(a.Attempt, a.Expected, a.Counted, a.CountedBy.DisplayName, a.CountedAt, a.Outcome))]))
                     .OrderBy(l => l.Difference == 0).ThenBy(l => l.Item.Code, StringComparer.Ordinal)],
@@ -197,7 +197,7 @@ public sealed class Counts(TenantGate gate)
                 return new CountResult(CountState.Counting, moved, null);
             }
 
-            var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Adjustment, count.SiteId, Ledger.Today(scope), cancel);
+            var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Adjustment, count.SiteId, Ledger.Today(scope), cancel, count.LocationId);
             (document.CountId, document.Reason) = (countId, why);
             var ids = lines.Select(l => l.SkuId).ToList();
             var units = await scope.Db.Packs.AsNoTracking().Where(p => p.IsBase && ids.Contains(p.SkuId)).ToDictionaryAsync(p => p.SkuId, p => p.Id, cancel);
@@ -249,12 +249,12 @@ public sealed class Counts(TenantGate gate)
     /// A correction the owner makes alone, for a shop with nobody else to ask. It is recorded as exactly that, and is
     /// refused when the business requires a second person or the stock changed since the page was opened.
     /// </summary>
-    public Task<Visit<Guid>> CorrectAsync(Caller caller, Guid tenantId, Guid skuId, Guid siteId, string? counted, string? reason, long version, Guid commandKey, CancellationToken cancel = default) =>
+    public Task<Visit<Guid>> CorrectAsync(Caller caller, Guid tenantId, Guid skuId, Guid siteId, string? counted, string? reason, long version, Guid commandKey, Guid? placeId = null, CancellationToken cancel = default) =>
         gate.RunAsync<Guid>(caller, tenantId, new(Permissions.ApproveAdjustment, Reach.Site, siteId), async scope =>
         {
             if (!MayCorrect(scope)) return Error.Conflict("other_person_needed");
             var why = Variants.Clean(reason);
-            var fingerprint = Ledger.Fingerprint("correct", skuId, siteId, counted?.Trim(), why, version);
+            var fingerprint = Ledger.Fingerprint("correct", skuId, siteId, placeId, counted?.Trim(), why, version);
             var before = await Ledger.ReplayAsync(scope, commandKey, fingerprint, cancel);
             if (!before.Ok) return before.Error!;
             if (before.Value is { } first) return first;
@@ -264,11 +264,11 @@ public sealed class Counts(TenantGate gate)
             if (await StockWork.IsCodeAsync(scope.Db, counted?.Trim() ?? "", cancel)) return Error.Invalid("quantity_is_code", "Counted") with { Names = [counted!.Trim()] };
             if (Numbers.Parse(counted, scope.Settings.Locale) is not { } amount) return Error.Invalid("number_format", "Counted") with { Names = [scope.Settings.Locale] };
             if (PackMath.ToBase(amount, 1, pack.EntryScale, pack.Sku.Scale) is { Ok: false } bad) return bad.Error! with { Field = "Counted" };
-            var location = await Ledger.SellableAsync(scope.Db, siteId, cancel);
+            if (await Places.ShelfAsync(scope.Db, siteId, placeId, cancel) is not { } location) return Error.NotFound;
             var now = (await Ledger.LockAsync(scope, [(skuId, location)], cancel)).Single();
             if (now.Version != version) return Error.Conflict("stock_moved", "Counted");
             if (now.OnHand == amount) return Error.Conflict("no_difference", "Counted");
-            var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Adjustment, siteId, Ledger.Today(scope), cancel);
+            var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Adjustment, siteId, Ledger.Today(scope), cancel, location);
             document.Reason = why;
             var line = Ledger.NewLine(scope, document, 1, skuId, pack.Id, 1, location, Math.Abs(amount - now.OnHand));
             scope.Db.DocumentLines.Add(line);
@@ -285,6 +285,10 @@ public sealed class Counts(TenantGate gate)
     internal static async Task<HashSet<Guid>> HiddenAsync(TenantScope scope, Guid? siteId, CancellationToken cancel) =>
         await scope.Db.CountLines.Where(l => scope.Db.StockCounts.Any(c => c.Id == l.CountId && c.Strict && c.State == CountState.Counting && c.CounterId == scope.Member.Id && (siteId == null || c.SiteId == siteId)))
             .Select(l => l.SkuId).ToHashSetAsync(cancel);
+
+    /// <summary>Named only when the site has more than one shelf. Otherwise the site says enough.</summary>
+    private static async Task<PlaceView?> PlaceAsync(TenantDb db, StockCount count, CancellationToken cancel) =>
+        (await Places.OfAsync(db, [count.SiteId], cancel)).Where(p => p.Kind == LocationKind.Sellable).ToList() is { Count: > 1 } several ? several.SingleOrDefault(p => p.Id == count.LocationId) : null;
 
     private static bool MayWork(TenantScope scope, Guid siteId) => scope.Can(Permissions.SubmitCount, siteId) || scope.Can(Permissions.ApproveAdjustment, siteId);
 
@@ -366,7 +370,7 @@ public sealed class Counts(TenantGate gate)
         if (await scope.Db.CountLines.Where(l => l.CountId == count.Id && l.SkuId == skuId).Select(l => (Guid?)l.Id).SingleOrDefaultAsync(cancel) is { } there) return new ScanResult(ScanOutcome.AlreadyThere, there, text, [], []);
         if (!await scope.Db.Skus.AnyAsync(s => s.Id == skuId, cancel)) return Error.NotFound;
         if (await scope.Db.CountLines.CountAsync(l => l.CountId == count.Id, cancel) >= MostItems) return Error.Conflict("count_large");
-        var added = await AddLinesAsync(scope, count, await Ledger.SellableAsync(scope.Db, count.SiteId, cancel), [skuId], true, cancel);
+        var added = await AddLinesAsync(scope, count, count.LocationId, [skuId], true, cancel);
         return new ScanResult(ScanOutcome.Added, added[0].Id, text, [], []);
     }
 

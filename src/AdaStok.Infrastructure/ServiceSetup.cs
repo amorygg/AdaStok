@@ -29,6 +29,9 @@ public static class ServiceSetup
         services.AddSingleton<StockWork>();
         services.AddSingleton<Counts>();
         services.AddSingleton<Reservations>();
+        services.AddSingleton<SetAside>();
+        services.AddSingleton<Places>();
+        services.AddSingleton<Transfers>();
         return services;
     }
 }

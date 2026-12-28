@@ -3,6 +3,7 @@
     var same = View.Lines.Where(l => l.Difference == 0).ToList();
 }
 <Frame Shell="Shell" Site="View.Site" Title="@($"{L("Count", "Hitung")} {View.Number}")">
+    @if (View.Place is { } place) { <p>@L("Counted place:", "Tempat yang dihitung:") <strong>@Lang.Place(place)</strong></p> }
     @if (Said is not null) { <p class="done" role="status">@Said</p> }
     <Problem Error="Error" Title="@L("Not approved", "Belum disetujui")" LinkToField="@(Error?.Field is not null)" />
     @if (View.State == CountState.Agreed)

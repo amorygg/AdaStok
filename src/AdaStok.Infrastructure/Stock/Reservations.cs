@@ -12,11 +12,14 @@ public sealed record HeldItem(ItemRow Item, decimal Remaining);
 public sealed record ReservationRow(Guid Id, string Number, string SiteCode, string? Party, DateOnly Until, bool Late, IReadOnlyList<HeldItem> Items);
 public sealed record ReservationList(IReadOnlyList<ReservationRow> Open, WorkList Work);
 
-/// <summary>Handed over and given back are what already left this reservation. The three always add up to the quantity.</summary>
-public sealed record ReservationLine(Guid Id, ItemRow Item, decimal Quantity, decimal HandedOver, decimal GivenBack, decimal Remaining);
-public sealed record RelatedDocument(DocumentLink Document, DocumentState State, bool Cancelled, DateTimeOffset At, string By, string? Reason);
+/// <summary>Where some of the goods are kept now. Moving a reservation to another place opens a new one of these and empties the old one.</summary>
+public sealed record KeptAt(Guid HoldId, PlaceView Place, decimal Remaining);
+
+/// <summary>Handed over and given back are what already left this reservation. With what is still kept they always add up to the quantity.</summary>
+public sealed record ReservationLine(ItemRow Item, decimal Quantity, decimal HandedOver, decimal GivenBack, decimal Remaining, IReadOnlyList<KeptAt> Kept);
+public sealed record RelatedDocument(DocumentLink Document, DocumentState State, bool Cancelled, DateTimeOffset At, string By, string? Reason, Guid SiteId, bool MayOpen = true);
 public sealed record ReservationView(Guid Id, string Number, SiteView Site, string? Party, string? Note, string MadeBy, DateTimeOffset MadeAt, DateOnly Until, bool Late, IReadOnlyList<ReservationLine> Lines,
-    IReadOnlyList<RelatedDocument> Events, bool MayHandOver, bool MayRelease, bool MayExtend, DateOnly Today);
+    IReadOnlyList<RelatedDocument> Events, bool MayHandOver, bool MayRelease, bool MayExtend, IReadOnlyList<PlaceView> MoveTo, DateOnly Today);
 
 /// <summary>
 /// Goods kept for a customer. They stay on the shelf but are no longer available to anyone else, until they are
@@ -48,7 +51,8 @@ public sealed class Reservations(TenantGate gate, StockWork work)
             if (document is null || !scope.Can(Permissions.ReadStock, document.SiteId)) return Error.NotFound;
             var holds = await db.Holds.AsNoTracking().Where(h => h.DocumentId == documentId).OrderBy(h => h.Id).ToListAsync(cancel);
             var ids = holds.Select(h => h.Id).ToList();
-            var gone = await db.Movements.AsNoTracking().Where(m => m.HoldId != null && ids.Contains(m.HoldId.Value)).GroupBy(m => new { m.HoldId, Shipped = m.Delta != 0 }).Select(g => new { g.Key.HoldId, g.Key.Shipped, Sum = g.Sum(m => m.ReservedDelta) }).ToListAsync(cancel);
+            var events = await db.Movements.AsNoTracking().Where(m => m.HoldId != null && ids.Contains(m.HoldId.Value)).GroupBy(m => new { m.SkuId, Shipped = m.Delta != 0, m.Posting.Document.Kind }).Select(g => new { g.Key.SkuId, g.Key.Shipped, g.Key.Kind, Sum = g.Sum(m => m.ReservedDelta) }).ToListAsync(cancel);
+            var places = (await db.Locations.AsNoTracking().Where(l => l.SiteId == document.SiteId && l.Kind == LocationKind.Sellable).OrderByDescending(l => l.IsMain).ThenBy(l => l.Code).Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).ToListAsync(cancel)).ToDictionary(p => p.Id);
             var skus = holds.Select(h => h.SkuId).ToList();
             var items = (await Items.RowsAsync(db.Skus.Where(s => skus.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
             var open = holds.Any(h => h.Remaining > 0);
@@ -56,10 +60,11 @@ public sealed class Reservations(TenantGate gate, StockWork work)
             var mayRelease = MayRelease(scope, document.SiteId);
             return new ReservationView(document.Id, document.Number, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active), document.Party, document.Note, document.CreatedBy.DisplayName, document.CreatedAt,
                 LastDay(scope, until), open && until <= scope.Now,
-                [.. holds.Select(h => new ReservationLine(h.Id, items[h.SkuId], h.Quantity, -gone.Where(g => g.HoldId == h.Id && g.Shipped).Sum(g => g.Sum),
-                    h.Quantity - gone.Where(g => g.HoldId == h.Id && !g.Shipped).Sum(g => g.Sum), h.Remaining))],
+                [.. holds.GroupBy(h => h.SkuId).Select(g => new ReservationLine(items[g.Key], events.Where(e => e.SkuId == g.Key && e.Kind == DocumentKind.Hold).Sum(e => e.Sum), -events.Where(e => e.SkuId == g.Key && e.Shipped).Sum(e => e.Sum),
+                    -events.Where(e => e.SkuId == g.Key && e.Kind == DocumentKind.Unhold).Sum(e => e.Sum), g.Sum(h => h.Remaining), [.. g.Where(h => h.Remaining > 0).Select(h => new KeptAt(h.Id, places[h.LocationId], h.Remaining))]))],
                 await RelatedAsync(db, documentId, cancel),
-                open && scope.Can(Permissions.Issue, document.SiteId) && scope.Settings.Modules.Contains(Modules.DirectIssue), open && mayRelease, open && scope.Can(Permissions.Reserve, document.SiteId), Ledger.Today(scope));
+                open && scope.Can(Permissions.Issue, document.SiteId) && scope.Settings.Modules.Contains(Modules.DirectIssue), open && mayRelease, open && scope.Can(Permissions.Reserve, document.SiteId),
+                open && mayRelease && places.Values.Count(p => p.Active) > 1 ? [.. places.Values.Where(p => p.Active)] : [], Ledger.Today(scope));
         }, cancel);
 
     /// <summary>Opens a goods-out draft with everything that is still reserved. The person lowers it when the customer takes less.</summary>
@@ -72,7 +77,7 @@ public sealed class Reservations(TenantGate gate, StockWork work)
             if (await scope.Db.Documents.Where(d => d.ParentId == documentId && d.Kind == DocumentKind.Issue && d.State == DocumentState.Draft).Select(d => (Guid?)d.Id).FirstOrDefaultAsync(cancel) is { } unfinished) return unfinished;
             var open = await scope.Db.Holds.AsNoTracking().Where(h => h.DocumentId == documentId && h.Remaining > 0).OrderBy(h => h.Id).ToListAsync(cancel);
             if (open.Count == 0) return Error.Conflict("hold_empty");
-            var draft = await Ledger.NewDocumentAsync(scope, DocumentKind.Issue, hold.SiteId, Ledger.Today(scope), cancel);
+            var draft = await Ledger.NewDocumentAsync(scope, DocumentKind.Issue, hold.SiteId, Ledger.Today(scope), cancel, open[0].LocationId);
             (draft.ParentId, draft.Party, draft.Reason) = (documentId, hold.Party, "sale");
             var asked = await scope.Db.DocumentLines.AsNoTracking().Include(l => l.Pack).Where(l => l.DocumentId == documentId).ToDictionaryAsync(l => l.Id, l => l.Pack, cancel);
             var skus = open.Select(h => h.SkuId).ToList();
@@ -118,6 +123,42 @@ public sealed class Reservations(TenantGate gate, StockWork work)
             Ledger.Remember(scope, commandKey, fingerprint, released.Value.Id);
             scope.Audit("hold.released", hold.Number, ("by", released.Value.Number), ("note", why));
             return released.Value.Id;
+        }, cancel);
+
+    /// <summary>
+    /// Keeps the same goods for the same customer at another place in the site. The old promise ends and the new one
+    /// starts in one step, so nobody can take the goods in between. It is needed before handing them over from there.
+    /// </summary>
+    public Task<Visit<Guid>> MoveAsync(Caller caller, Guid tenantId, Guid documentId, Guid holdId, Guid toPlaceId, Guid commandKey, CancellationToken cancel = default) =>
+        gate.RunAsync<Guid>(caller, tenantId, ToSee, async scope =>
+        {
+            var reservation = await LockAsync(scope, documentId, cancel);
+            if (reservation is null) return Error.NotFound;
+            if (!MayRelease(scope, reservation.SiteId)) return new Error(ErrorKind.Forbidden, "permission_needed", Permissions.Reserve);
+            var fingerprint = Ledger.Fingerprint("rehold", documentId, holdId, toPlaceId);
+            var before = await Ledger.ReplayAsync(scope, commandKey, fingerprint, cancel);
+            if (!before.Ok) return before.Error!;
+            if (before.Value is { } first) return first;
+            if (await Places.ShelfAsync(scope.Db, reservation.SiteId, toPlaceId, cancel) is not { } to) return Error.Invalid("move_to", "Place");
+            var hold = (await LockOpenAsync(scope, documentId, cancel)).SingleOrDefault(h => h.Id == holdId);
+            if (hold is null) return Error.Conflict("hold_empty");
+            if (hold.LocationId == to) return Error.Invalid("move_same", "Place");
+            if ((await Counts.HiddenAsync(scope, reservation.SiteId, cancel)).Contains(hold.SkuId)) return Error.Conflict("counting_now", names: await Ledger.CodesAsync(scope, [hold.SkuId], cancel));
+
+            var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Rehold, reservation.SiteId, Ledger.Today(scope), cancel, hold.LocationId, to);
+            (document.ParentId, document.Party) = (documentId, reservation.Party);
+            var unit = await scope.Db.Packs.Where(p => p.SkuId == hold.SkuId && p.IsBase).Select(p => p.Id).SingleAsync(cancel);
+            var line = Ledger.NewLine(scope, document, 1, hold.SkuId, unit, 1, hold.LocationId, hold.Remaining, holdId);
+            line.ToLocationId = to;
+            scope.Db.DocumentLines.Add(line);
+            var kept = NewHold(documentId, line, hold.ExpiresAt);
+            kept.LocationId = to;
+            scope.Db.Holds.Add(kept);
+            var posting = await Ledger.PostAsync(scope, document, commandKey, [.. WorkRules.Changes(DocumentKind.Rehold, line)], null, cancel);
+            if (!posting.Ok) return posting.Error is { Code: "not_enough" or "only_reserved_left" } full ? full with { Code = "not_free_there", Field = "Place" } : posting.Error!;
+            Ledger.Remember(scope, commandKey, fingerprint, document.Id);
+            scope.Audit("hold.moved", reservation.Number, ("by", document.Number));
+            return document.Id;
         }, cancel);
 
     public Task<Visit<bool>> ExtendAsync(Caller caller, Guid tenantId, Guid documentId, DateOnly? until, CancellationToken cancel = default) =>
@@ -175,7 +216,7 @@ public sealed class Reservations(TenantGate gate, StockWork work)
 
     internal static async Task<IReadOnlyList<RelatedDocument>> RelatedAsync(TenantDb db, Guid parentId, CancellationToken cancel) =>
         await db.Documents.AsNoTracking().Where(d => d.ParentId == parentId && d.State != DocumentState.Void).OrderBy(d => d.CreatedAt)
-            .Select(d => new RelatedDocument(new(d.Id, d.Kind, d.Number), d.State, db.Postings.Any(p => db.Postings.Any(o => o.Id == p.ReversesId && o.DocumentId == d.Id)), d.CreatedAt, d.CreatedBy.DisplayName, d.Reason)).ToListAsync(cancel);
+            .Select(d => new RelatedDocument(new(d.Id, d.Kind, d.Number), d.State, db.Postings.Any(p => db.Postings.Any(o => o.Id == p.ReversesId && o.DocumentId == d.Id)), d.CreatedAt, d.CreatedBy.DisplayName, d.Reason, d.SiteId, true)).ToListAsync(cancel);
 
     /// <summary>A manager may release too, because someone must be able to settle a promise that the shelf cannot keep.</summary>
     private static bool MayRelease(TenantScope scope, Guid siteId) => scope.Can(Permissions.Reserve, siteId) || scope.Can(Permissions.ApproveAdjustment, siteId);
@@ -184,7 +225,7 @@ public sealed class Reservations(TenantGate gate, StockWork work)
 
     private static async Task<Outcome<Document>> GiveBackAsync(TenantScope scope, Document hold, IReadOnlyList<(Hold Hold, decimal Amount)> amounts, string reason, Guid commandKey, CancellationToken cancel)
     {
-        var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Unhold, hold.SiteId, Ledger.Today(scope), cancel);
+        var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Unhold, hold.SiteId, Ledger.Today(scope), cancel, amounts[0].Hold.LocationId);
         (document.ParentId, document.Party, document.Reason) = (hold.Id, hold.Party, reason);
         var skus = amounts.Select(a => a.Hold.SkuId).ToList();
         var units = await scope.Db.Packs.AsNoTracking().Where(p => p.IsBase && skus.Contains(p.SkuId)).ToDictionaryAsync(p => p.SkuId, p => p.Id, cancel);

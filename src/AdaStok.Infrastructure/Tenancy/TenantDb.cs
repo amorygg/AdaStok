@@ -247,9 +247,13 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
         {
             Owned(b, "locations");
             Named(b.Property(x => x.Kind));
+            b.ToTable(t => t.HasCheckConstraint("main_is_for_sale", "NOT is_main OR (kind = 'sellable' AND active)"));
             b.Property(x => x.Code).HasMaxLength(12);
+            b.Property(x => x.Name).HasMaxLength(60);
             b.HasOne<Site>().WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.SiteId, x.Code }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.SiteId }, "one_main_place").IsUnique().HasFilter("is_main");
+            b.HasIndex(x => new { x.TenantId, x.SiteId }, "one_quarantine").IsUnique().HasFilter("kind = 'quarantine'");
         });
         model.Entity<Document>(b =>
         {
@@ -265,6 +269,9 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ReplacesId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ParentId }).OnDelete(DeleteBehavior.Restrict);
             b.Property(x => x.Party).HasMaxLength(100);
+            b.HasOne(x => x.ToSite).WithMany().HasForeignKey(x => new { x.TenantId, x.ToSiteId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.PlaceId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.ToPlaceId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<StockCount>().WithMany().HasForeignKey(x => new { x.TenantId, x.CountId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.CountId }).IsUnique().HasFilter("count_id IS NOT NULL").HasDatabaseName("one_correction_per_count");
             b.HasIndex(x => new { x.TenantId, x.ReplacesId }).IsUnique().HasFilter("replaces_id IS NOT NULL AND state <> 'void'").HasDatabaseName("one_replacement");
@@ -298,13 +305,16 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.Property(x => x.Entered).HasPrecision(20, 6);
             b.Property(x => x.Factor).HasPrecision(20, 6);
             b.Property(x => x.Quantity).HasPrecision(20, 6);
-            b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
+            Named(b.Property(x => x.Condition));
+            b.HasOne(x => x.Document).WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.ToLocationId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<DocumentLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.SourceLineId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Pack).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Hold>().WithMany().HasForeignKey(x => new { x.TenantId, x.HoldId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.DocumentId, x.LineNo }).IsUnique();
-            b.HasIndex(x => new { x.TenantId, x.DocumentId, x.PackId, x.HoldId }).IsUnique().AreNullsDistinct(false).HasFilter("NOT removed").HasDatabaseName("one_line_per_pack");
+            b.HasIndex(x => new { x.TenantId, x.DocumentId, x.PackId, x.Condition, x.HoldId, x.SourceLineId }).IsUnique().AreNullsDistinct(false).HasFilter("NOT removed").HasDatabaseName("one_line_per_pack");
         });
         model.Entity<Hold>(b =>
         {
@@ -380,6 +390,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.CreatedById }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Counter).WithMany().HasForeignKey(x => new { x.TenantId, x.CounterId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Reviewer).WithMany().HasForeignKey(x => new { x.TenantId, x.ReviewerId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             b.HasIndex(x => new { x.TenantId, x.State, x.CounterId });
         });

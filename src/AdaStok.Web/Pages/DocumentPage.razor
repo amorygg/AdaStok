@@ -1,6 +1,6 @@
 <Frame Shell="Shell" Site="View.Site" Title="@($"{Lang.Kind(View.Kind)} {View.Number}")">
     <Done Code="@Done" />
-    <Problem Error="Error" LinkToField="false" Title="@L("Not cancelled", "Belum dibatalkan")" />
+    <Problem Error="Error" LinkToField="false" Title="@(Error?.Code is "aside_note" or "aside_nothing" ? null : L("Not cancelled", "Belum dibatalkan"))" />
     @if (View.CancelledBy is { } by)
     {
         <section class="tray">
@@ -18,6 +18,7 @@
     <dl class="facts">
         <div><dt>@L("Status", "Status")</dt><dd>@(View.PostedAt is { } at ? $"{L("Saved by", "Disimpan oleh")} {View.PostedBy}, {At(at, Shell.TimeZone)}" : View.State == DocumentState.Void ? L("Discarded. Stock did not change.", "Dibuang. Stok tidak berubah.") : L("Draft. Stock has not changed.", "Draf. Stok belum berubah."))</dd></div>
         <div><dt>@L("Date", "Tanggal")</dt><dd>@Day(View.OccurredOn)</dd></div>
+        @if (View.Place is { } place) { <div><dt>@(View.To is null ? L("Place", "Tempat") : L("From and to", "Dari dan ke"))</dt><dd>@Lang.Place(place)@(View.To is null ? "" : L($" to {Lang.Place(View.To)}", $" ke {Lang.Place(View.To)}"))</dd></div> }
         @if (View.Kind == DocumentKind.Adjustment)
         {
             <div><dt>@L("Checked by", "Diperiksa oleh")</dt><dd>@if (View.CountId is { } count) { <a href="/b/@Shell.TenantId/counts/@count/review">@L("See the count", "Lihat hitungannya")</a> } else { @L("Direct owner correction. Nobody else checked it.", "Koreksi langsung oleh pemilik. Tidak ada orang lain yang memeriksanya.") }</dd></div>
@@ -36,7 +37,7 @@
             @foreach (var line in View.Lines)
             {
                 <tr>
-                    <th scope="row"><a href="/b/@Shell.TenantId/stock/@line.Item.Id?site=@View.Site.Id">@ItemLine.Name(line.Item)</a> <span class="hint">@line.Item.Code</span></th>
+                    <th scope="row"><a href="/b/@Shell.TenantId/stock/@line.Item.Id?site=@View.Site.Id">@ItemLine.Name(line.Item)</a> <span class="hint">@line.Item.Code</span>@if (line.Condition != Condition.Good) { <span class="state">@Lang.ConditionOf(line.Condition)</span> }</th>
                     <td data-label="@L("Entered as", "Ditulis sebagai")">@(line.Entered is { } entered ? WorkText.Entry(entered, line.Pack, line.Factor, line.Item, Shell.Locale) : "")</td>
                     <td data-label="@L("Change in stock", "Perubahan stok")"><strong>@(line.Change is { } change && change != 0 ? $"{Signed(change, Shell.Locale)} {Unit(line.Item.BaseUnit, Math.Abs(change))}" : L("None", "Tidak ada"))</strong>@if (line.Reserved != 0) { <span class="hint">@Signed(line.Reserved, Shell.Locale) @L("reserved", "dipesan")</span> }</td>
                     <td data-label="@L("Left", "Sisa")">@(line.After is { } after ? Numbers.Format(after, Shell.Locale) : "")</td>
@@ -48,9 +49,26 @@
     {
         <p><a class="button primary" href="/b/@Shell.TenantId/drafts/@View.Id">@L("Continue this draft", "Lanjutkan draf ini")</a></p>
     }
+    @if (View.Later.Count > 0)
+    {
+        <h2>@L("What followed", "Kelanjutannya")</h2>
+        <Related Shell="Shell" Events="View.Later" />
+    }
+    @if (View.MaySetAside)
+    {
+        <details class="more" open="@(Error?.Code is "aside_note" or "aside_nothing")">
+            <summary>@L("Damage found later? Set goods aside", "Kerusakan baru ketahuan? Sisihkan barang")</summary>
+            <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/set-aside">
+                <AntiforgeryToken />
+                <p>@L("They leave the shelf and wait for a decision. Because they came from this delivery, they can still go back to the supplier.", "Barang keluar dari rak dan menunggu keputusan. Karena berasal dari kiriman ini, barang masih bisa dikirim kembali ke pemasok.")</p>
+                <Field Name="AsideNote" Label="@L("What is wrong with them?", "Apa yang rusak?")" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Choose the goods", "Pilih barang")</button>
+            </form>
+        </details>
+    }
     @if (View.MayCancel)
     {
-        <details class="more" open="@(Error is not null)">
+        <details class="more" open="@(Error is not null and not { Code: "aside_note" or "aside_nothing" })">
             <summary>@L("Cancel this document", "Batalkan dokumen ini")</summary>
             <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/cancel">
                 <AntiforgeryToken />

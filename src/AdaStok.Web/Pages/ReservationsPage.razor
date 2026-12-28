@@ -21,24 +21,13 @@
     @if (View.Work.Drafts.Count > 0)
     {
         <h2>@L("Unfinished", "Belum selesai")</h2>
-        <ul class="rows">
-            @foreach (var draft in View.Work.Drafts)
-            {
-                <li>
-                    <span class="bin code">@draft.SiteCode</span>
-                    <div class="grow">
-                        <a href="/b/@Shell.TenantId/drafts/@draft.Id">@Who(draft.Party)</a>
-                        <p class="hint">@draft.Number · @(draft.Mine ? L("yours", "milik Anda") : draft.AssignedTo) · @At(draft.CreatedAt, Shell.TimeZone)</p>
-                    </div>
-                </li>
-            }
-        </ul>
+        <WorkRows Shell="Shell" Rows="View.Work.Drafts" Path="drafts" />
     }
     <h2>@L("New reservation", "Pesanan baru")</h2>
     <p>@L("The goods stay on the shelf, but nobody else can sell them until the last day.", "Barang tetap di rak, tetapi tidak bisa dijual ke orang lain sampai hari terakhir.")</p>
     <form method="post" action="/b/@Shell.TenantId/reservations">
         <AntiforgeryToken />
-        <SiteField Sites="View.Work.Sites" Chosen="Typed?.SiteId" Label="@L("Where are the goods?", "Barangnya di mana?")" />
+        <PlaceField Sites="View.Work.Sites" Places="View.Work.Places" Chosen="@PlaceField.Value(Typed?.SiteId, Typed?.PlaceId)" Label="@L("Where are the goods?", "Barangnya di mana?")" />
         <Field Name="Party" Label="@L("Customer name or order number", "Nama pelanggan atau nomor pesanan")" Hint="@L("Optional. It helps to find the goods when they are collected.", "Tidak wajib. Ini membantu mencari barang saat diambil.")" Value="@Typed?.Party" Error="Error" maxlength="100" autocomplete="off" />
         <Field Name="DueOn" Label="@L("Keep until the end of", "Simpan sampai akhir hari")" Type="date" Value="@((Typed?.DueOn ?? View.Work.Today.AddDays(1)).ToString("yyyy-MM-dd"))" min="@View.Work.Today.ToString("yyyy-MM-dd")" Error="Error" required />
         <button class="primary">@L("Choose the goods", "Pilih barang")</button>

@@ -35,7 +35,7 @@
             </div>
             <button class="secondary">@L("Add", "Tambah")</button>
         </form>
-        <p class="note" role="status" data-waiting="@L("Saving # scans", "Menyimpan # pindaian")" data-offline="@L("No connection. # scans are waiting and will be sent when it returns. Keep this page open.", "Tidak ada koneksi. # pindaian menunggu dan akan dikirim saat koneksi kembali. Jangan tutup halaman ini.")" hidden></p>
+        <p class="note" role="status" data-waiting="@L("Saving # entries", "Menyimpan # isian")" data-offline="@L("No connection. # entries are waiting and will be sent when it returns. Keep this page open.", "Tidak ada koneksi. # isian menunggu dan akan dikirim saat koneksi kembali. Jangan tutup halaman ini.")" hidden></p>
         @if (Scan is not null)
         {
             var offers = Scan.Choices.Count > 0 ? Scan.Choices : Scan.Similar;
@@ -46,6 +46,7 @@
                     <p>@(Scan.Choices.Count > 0 ? L("Look at the pack and choose what it says.", "Lihat kemasannya dan pilih sesuai tulisannya.") : L("Choose one of these, or scan again.", "Pilih salah satu, atau pindai lagi."))</p>
                     <form method="post" action="@Url("lines")">
                         <AntiforgeryToken />
+                        <input type="hidden" name="Condition" value="@Scan.Condition" />
                         <div class="offers">
                             @foreach (var match in offers)
                             {
@@ -66,8 +67,11 @@
         }
         else
         {
+            @if (View.BlankIsLater) { <p>@L("Count what is really here. Leave a line empty if none of it came.", "Hitung yang benar-benar ada. Biarkan kosong jika belum ada yang datang.")</p> }
             <form method="post" action="@Url("quantities")" data-stay>
                 <AntiforgeryToken />
+                @* Enter presses the first button of a form. This one only saves, so Enter can never remove a line. *@
+                <button class="unseen" tabindex="-1" aria-hidden="true">@L("Save quantities", "Simpan jumlah")</button>
                 <ul class="rows lines">
                     @foreach (var line in View.Lines)
                     {
@@ -75,27 +79,34 @@
                             <div class="grow">
                                 <strong>@ItemLine.Name(line.Item)</strong>
                                 <p class="hint">@line.Item.Code · @ItemLine.Contents(line.Pack, line.Item, Shell.Locale)</p>
-                                @if (line.Left is not null) { <p class="hint">@WorkText.Left(line, Shell.Locale)</p> }
+                                @if (line.Condition != Condition.Good) { <span class="state">@Lang.ConditionOf(line.Condition)</span> }
+                                @if (line.Left is not null) { <p class="hint">@WorkText.Left(View, line, Shell.Locale)</p> }
                             </div>
                             <div class="amount">
-                                <label for="q-@line.Id">@L($"How many {ItemLine.PackName(line.Pack)}?", $"Berapa {ItemLine.PackName(line.Pack)}?")<span class="unseen"> @line.Item.Code</span></label>
+                                <label for="q-@line.Id">@WorkText.HowMany(line)<span class="unseen"> @line.Item.Code</span></label>
                                 <input id="q-@line.Id" name="q-@line.Id" type="text" inputmode="@(line.Pack.EntryScale == 0 ? "numeric" : "decimal")" value="@Value(line)" autocomplete="off" autofocus="@(Focus == line.Id)" aria-invalid="@(Wrong(line) ? "true" : null)" aria-describedby="@(Wrong(line) ? "problem" : null)" />
                                 @if (line.Quantity is { } quantity && !line.Pack.IsBase) { <span class="hint">= @Quantity(quantity, line.Item.BaseUnit, Shell.Locale)</span> }
                             </div>
-                            <button class="quiet" form="remove-@line.Id">@L("Remove", "Hapus")<span class="unseen"> @line.Item.Code @ItemLine.PackName(line.Pack)</span></button>
+                            @if (View.Kind is DocumentKind.Receipt or DocumentKind.Arrival && line.Condition == Condition.Good)
+                            {
+                                <details>
+                                    <summary>@(View.Kind == DocumentKind.Receipt ? L("Damaged or refused?", "Rusak atau ditolak?") : L("Damaged?", "Ada yang rusak?"))<span class="unseen"> @line.Item.Code</span></summary>
+                                    <p>@L("Enter only the good ones above. Add the others as their own line.", "Isi yang baik saja di atas. Tambahkan yang lain sebagai baris sendiri.")</p>
+                                    <div class="actions">
+                                        <button class="secondary" name="Act" value="@Condition.Damaged/@line.Id">@L("Some are damaged", "Ada yang rusak")</button>
+                                        @if (View.Kind == DocumentKind.Receipt) { <button class="secondary" name="Act" value="@Condition.Refused/@line.Id">@L("We refused some", "Ada yang ditolak")</button> }
+                                    </div>
+                                </details>
+                            }
+                            <button class="quiet" name="Act" value="remove/@line.Id">@L("Remove", "Hapus")<span class="unseen"> @line.Item.Code @ItemLine.PackName(line.Pack)</span></button>
                         </li>
                     }
                 </ul>
-                @* Enter presses the first button that belongs to a form. That must be this one, so the remove buttons belong to forms of their own below. *@
                 <div class="actions">
                     <button class="secondary">@L("Save quantities", "Simpan jumlah")</button>
                     <button class="primary" name="Next" value="review">@WorkText.Review(View.Kind)</button>
                 </div>
             </form>
-        }
-        @foreach (var line in View.Lines)
-        {
-            <form id="remove-@line.Id" method="post" action="@Url($"lines/{line.Id}/remove")" hidden><AntiforgeryToken /></form>
         }
         <form method="post" action="@Url("mode")">
             <AntiforgeryToken />

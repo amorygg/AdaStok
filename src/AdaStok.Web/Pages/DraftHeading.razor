@@ -11,6 +11,23 @@
     {
         <div><dt>@L("Reason", "Alasan")</dt><dd><strong>@IssueReason(View.Reason)</strong>@(View.Note is null ? "" : $". {View.Note}")@if (View.Parent is { } parent) { <text>, @L("from", "dari")</text> <a href="/b/@Shell.TenantId/documents/@parent.Id">@Lang.Kind(parent.Kind) @parent.Number</a> }</dd></div>
     }
+    @if (View.Kind == DocumentKind.Move)
+    {
+        <div><dt>@L("From and to", "Dari dan ke")</dt><dd><strong>@L($"{Lang.Place(View.Place)} to {Lang.Place(View.To!)}", $"{Lang.Place(View.Place)} ke {Lang.Place(View.To!)}")</strong>@(View.Reason is null ? "" : $". {View.Reason}")@if (View.Parent is { } source) { <text>, @L("from", "dari")</text> <a href="/b/@Shell.TenantId/documents/@source.Id">@Lang.Kind(source.Kind) @source.Number</a> }</dd></div>
+    }
+    else if (View.Kind == DocumentKind.Transfer)
+    {
+        <div><dt>@L("From and to", "Dari dan ke")</dt><dd><strong>@L($"{View.Site.Name} to {View.ToSite!.Name}", $"{View.Site.Name} ke {View.ToSite!.Name}")</strong>@(View.ManyPlaces ? $". {Lang.Place(View.Place)}" : "")@(View.Note is null ? "" : $". {View.Note}")</dd></div>
+        <div><dt>@L("Expected to arrive", "Perkiraan tiba")</dt><dd>@Day(View.DueOn!.Value)</dd></div>
+    }
+    else if (View.Kind == DocumentKind.Arrival)
+    {
+        <div><dt>@L("Belongs to", "Bagian dari")</dt><dd><a href="/b/@Shell.TenantId/transfers/@View.Parent!.Id">@Lang.Kind(View.Parent.Kind) @View.Parent.Number</a>@(View.ManyPlaces ? L($", put on {Lang.Place(View.To!)}", $", disimpan di {Lang.Place(View.To!)}") : "")</dd></div>
+    }
+    else if (View.ManyPlaces)
+    {
+        <div><dt>@L("Place", "Tempat")</dt><dd><strong>@Lang.Place(View.Place)</strong></dd></div>
+    }
     @if (View.Kind == DocumentKind.Hold)
     {
         <div><dt>@L("Kept until", "Disimpan sampai")</dt><dd>@Day(View.DueOn!.Value)</dd></div>

@@ -11,6 +11,8 @@ public sealed class StockCount : TenantRow
     public Guid Id { get; set; }
     public required string Number { get; set; }
     public Guid SiteId { get; set; }
+    /// <summary>The place that is counted.</summary>
+    public Guid LocationId { get; set; }
     public CountState State { get; set; }
     public Guid CreatedById { get; set; }
     public Guid CounterId { get; set; }

@@ -5,17 +5,27 @@ namespace AdaStok.Infrastructure.Stock;
 
 public enum LocationKind { Sellable, Quarantine, Transit }
 
-/// <summary>A stock position inside a site. A site starts with one sellable location, which stays out of sight while it is the only one.</summary>
+/// <summary>
+/// A place inside a site. A site starts with its main shelf, which stays out of sight while it is the only one, and
+/// one quarantine place for goods that are set aside until somebody decides about them.
+/// </summary>
 public sealed class Location : TenantRow
 {
     public Guid Id { get; set; }
     public Guid SiteId { get; set; }
     public required string Code { get; set; }
+    /// <summary>Empty for the places every site has. The pages name those in the reader's language.</summary>
+    public string? Name { get; set; }
     public LocationKind Kind { get; set; }
+    public bool IsMain { get; set; }
+    public bool Active { get; set; } = true;
 }
 
-public enum DocumentKind { Opening, Receipt, Issue, Adjustment, Reversal, Hold, Unhold }
+public enum DocumentKind { Opening, Receipt, Issue, Adjustment, Reversal, Hold, Unhold, Rehold, Move, Transfer, Arrival, Restock, SupplierReturn, WriteOff }
 public enum DocumentState { Draft, Posted, Void }
+
+/// <summary>Refused goods never entered the shop. They are written down, but stock does not change.</summary>
+public enum Condition { Good, Damaged, Refused }
 
 public sealed class Document : TenantRow
 {
@@ -46,14 +56,21 @@ public sealed class Document : TenantRow
     public Guid? LastScanKey { get; set; }
     /// <summary>The customer or their reference, in the shop's own words.</summary>
     public string? Party { get; set; }
-    /// <summary>The last day a reservation is kept.</summary>
+    /// <summary>The last day a reservation is kept, or the day a transfer should arrive.</summary>
     public DateOnly? DueOn { get; set; }
     /// <summary>The document this one continues, for example the reservation that goods are handed over from.</summary>
     public Guid? ParentId { get; set; }
+    /// <summary>The place this document works at, or takes goods from.</summary>
+    public Guid? PlaceId { get; set; }
+    /// <summary>Where goods go when the document moves them.</summary>
+    public Guid? ToPlaceId { get; set; }
+    /// <summary>The site a transfer is sent to. Until it arrives, the goods belong to the site that sent them.</summary>
+    public Guid? ToSiteId { get; set; }
     public int Version { get; set; } = 1;
     public Membership CreatedBy { get; set; } = null!;
     public Membership AssignedTo { get; set; } = null!;
     public Site Site { get; set; } = null!;
+    public Site? ToSite { get; set; }
     public Supplier? Supplier { get; set; }
 }
 
@@ -87,8 +104,14 @@ public sealed class DocumentLine : TenantRow
     public decimal Factor { get; set; }
     public decimal? Quantity { get; set; }
     public bool Removed { get; set; }
+    /// <summary>The second place of a move. The goods leave LocationId and arrive here in one step.</summary>
+    public Guid? ToLocationId { get; set; }
+    public Condition Condition { get; set; }
+    /// <summary>The line these goods came from. It limits how much can be decided about them, and only once.</summary>
+    public Guid? SourceLineId { get; set; }
     /// <summary>The reservation this line takes goods from, or gives back.</summary>
     public Guid? HoldId { get; set; }
+    public Document Document { get; set; } = null!;
     public Pack Pack { get; set; } = null!;
     public Sku Sku { get; set; } = null!;
 }

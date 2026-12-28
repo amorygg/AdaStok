@@ -1,0 +1,32 @@
+@* Asks where only when there is a choice. A site with one shelf is named by the site alone. The value is the site, or site and place. *@
+@{ var options = Options().ToList(); }
+@if (options is [var only])
+{
+    <input type="hidden" name="@Name" value="@only.Value" />
+}
+else
+{
+    <div class="field">
+        <label for="@Name">@Label</label>
+        <select id="@Name" name="@Name" required>
+            <option value="">@L("Choose a place", "Pilih tempat")</option>
+            @foreach (var option in options) { <option value="@option.Value" selected="@(option.Value == Chosen)">@option.Text</option> }
+            @ChildContent
+        </select>
+    </div>
+}
+
+@code {
+    [Parameter] public string Name { get; set; } = "Site";
+    [Parameter, EditorRequired] public IReadOnlyList<SiteView> Sites { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<PlaceView> Places { get; set; } = [];
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Chosen { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private IEnumerable<(string Value, string Text)> Options() => Sites.SelectMany(site => Places.Where(p => p.SiteId == site.Id && p.Kind == LocationKind.Sellable).ToList() is { Count: > 1 } several
+        ? several.Select(p => ($"{site.Id}/{p.Id}", $"{site.Code} · {Lang.Place(p)}"))
+        : [($"{site.Id}", $"{site.Code} · {site.Name}")]);
+
+    internal static string? Value(Guid? site, Guid? place) => site is null || site == Guid.Empty ? null : place is null ? $"{site}" : $"{site}/{place}";
+}

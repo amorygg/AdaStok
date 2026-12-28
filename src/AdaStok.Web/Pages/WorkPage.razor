@@ -4,23 +4,12 @@
     @if (View.Drafts.Count > 0)
     {
         <h2>@L("Unfinished", "Belum selesai")</h2>
-        <ul class="rows">
-            @foreach (var draft in View.Drafts)
-            {
-                <li>
-                    <span class="bin code">@draft.SiteCode</span>
-                    <div class="grow">
-                        <a href="/b/@Shell.TenantId/drafts/@draft.Id">@(receiving ? $"{draft.Supplier}, {Slip(draft)}" : IssueReason(draft.Reason))</a>
-                        <p class="hint">@draft.Number · @(draft.Mine ? L("yours", "milik Anda") : draft.AssignedTo) · @At(draft.CreatedAt, Shell.TimeZone)</p>
-                    </div>
-                </li>
-            }
-        </ul>
+        <WorkRows Shell="Shell" Rows="View.Drafts" Path="drafts" />
         <h2>@(receiving ? L("Start another delivery", "Mulai penerimaan lain") : L("Start another", "Mulai yang lain"))</h2>
     }
     <form method="post" action="/b/@Shell.TenantId/@(receiving ? "receive" : "issue")">
         <AntiforgeryToken />
-        <SiteField Sites="View.Sites" Chosen="Typed?.SiteId" Label="@(receiving ? L("Where did it arrive?", "Tiba di mana?") : L("From which site?", "Dari lokasi mana?"))" />
+        <PlaceField Sites="View.Sites" Places="View.Places" Chosen="@PlaceField.Value(Typed?.SiteId, Typed?.PlaceId)" Label="@(receiving ? L("Where did it arrive?", "Tiba di mana?") : L("From which site?", "Dari lokasi mana?"))" />
         @if (receiving)
         {
             <Field Name="Supplier" Label="@L("Supplier", "Pemasok")" Value="@Typed?.Supplier" Error="Error" maxlength="100" list="suppliers" autocomplete="off" required />
@@ -45,19 +34,7 @@
     @if (View.Recent.Count > 0)
     {
         <h2>@L("Recently saved", "Baru disimpan")</h2>
-        <ul class="rows">
-            @foreach (var done in View.Recent)
-            {
-                <li>
-                    <span class="bin code">@done.SiteCode</span>
-                    <div class="grow">
-                        <a href="/b/@Shell.TenantId/documents/@done.Id">@(receiving ? $"{done.Supplier}, {Slip(done)}" : IssueReason(done.Reason))</a>
-                        @if (done.Cancelled) { <span class="state">@L("Cancelled", "Dibatalkan")</span> }
-                        <p class="hint">@done.Number · @done.AssignedTo · @At(done.CreatedAt, Shell.TimeZone)</p>
-                    </div>
-                </li>
-            }
-        </ul>
+        <WorkRows Shell="Shell" Rows="View.Recent" Path="documents" />
     }
 </Frame>
 
@@ -66,6 +43,4 @@
     [Parameter] public WorkList View { get; set; } = null!;
     [Parameter] public Error? Error { get; set; }
     [Parameter] public StartWork? Typed { get; set; }
-
-    private static string Slip(WorkRow row) => row.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {row.SlipNo}";
 }

@@ -1,23 +1,30 @@
 @{
-    var blank = View.Lines.Any(l => l.Quantity is null or 0);
-    var units = View.Lines.Select(l => l.Item.BaseUnit).Distinct().ToList();
+    // Goods that did not come yet are listed, but only the ones that came are saved.
+    var blank = View.BlankIsLater ? View.Lines.All(l => l.Quantity is null or 0) : View.Lines.Any(l => l.Quantity is null or 0);
+    // Refused goods never came in, so the button must not count them.
+    var entering = View.Lines.Where(l => l.Condition != Condition.Refused && l.Quantity > 0).ToList();
+    var units = entering.Select(l => l.Item.BaseUnit).Distinct().ToList();
     // One unit can be added up. Kilos and pieces cannot, so then the button counts items.
-    var total = units is [var unit] ? Quantity(View.Lines.Sum(l => l.Quantity ?? 0), unit, Shell.Locale) : L($"{View.Lines.Count} items", $"{View.Lines.Count} barang");
+    var total = units is [var unit] ? Quantity(entering.Sum(l => l.Quantity ?? 0), unit, Shell.Locale) : L($"{entering.Count} items", $"{entering.Count} barang");
 }
 <Frame Shell="Shell" Site="View.Site" Title="@WorkText.Review(View.Kind)">
     <Problem Error="Error" LinkToField="@(Error?.Field == "SeparateReason")" />
     <DraftHeading Shell="Shell" View="View" />
     <table>
-        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered", "Ditulis")</th><th scope="col">@L("What changes", "Yang berubah")</th><th scope="col">@L("Available before and after", "Siap jual sebelum dan sesudah")</th></tr></thead>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered", "Ditulis")</th><th scope="col">@L("What changes", "Yang berubah")</th><th scope="col">@WorkText.Watched(View)</th></tr></thead>
         <tbody>
             @foreach (var line in View.Lines)
             {
                 <tr>
                     <th scope="row">@ItemLine.Name(line.Item) <span class="hint">@line.Item.Code</span></th>
                     <td data-label="@L("Entered", "Ditulis")">@(line.Entered is { } entered ? WorkText.Entry(entered, line.Pack, line.Pack.Factor, line.Item, Shell.Locale) : L("Nothing yet", "Belum diisi"))</td>
-                    <td data-label="@L("What changes", "Yang berubah")"><strong>@(line.Quantity is { } quantity ? WorkText.Effect(View.Kind, quantity, line.Item.BaseUnit, Shell.Locale) : "")</strong></td>
-                    <td data-label="@L("Available before and after", "Siap jual sebelum dan sesudah")">
-                        @if (line.Before is { } before && line.After is { } after)
+                    <td data-label="@L("What changes", "Yang berubah")"><strong>@(line.Quantity > 0 ? WorkText.Effect(View, line, Shell.Locale) : View.BlankIsLater ? L("Not here yet, stays open", "Belum ada, tetap terbuka") : "")</strong></td>
+                    <td data-label="@WorkText.Watched(View)">
+                        @if (line.Condition != Condition.Good)
+                        {
+                            @L("No change", "Tidak berubah")
+                        }
+                        else if (line.Before is { } before && line.After is { } after)
                         {
                             @if (after.Available < 0)
                             {
@@ -44,7 +51,7 @@
     }
     else if (View.TooMuch)
     {
-        <div class="problem"><strong>@L("This is more than is left", "Ini lebih banyak dari sisanya")</strong><p>@string.Join(". ", View.Lines.Where(l => l.Left is not null).DistinctBy(l => l.Item.Id).Select(l => $"{l.Item.Code}: {WorkText.Left(l, Shell.Locale)}")). @L("Lower the quantity.", "Kurangi jumlahnya.")</p></div>
+        <div class="problem"><strong>@L("This is more than is left", "Ini lebih banyak dari sisanya")</strong><p>@string.Join(". ", View.Lines.Where(l => l.Left is not null).DistinctBy(l => l.Item.Id).Select(l => $"{l.Item.Code}: {WorkText.Left(View, l, Shell.Locale)}")). @L("Lower the quantity.", "Kurangi jumlahnya.")</p></div>
     }
     else if (View.NotEnough)
     {

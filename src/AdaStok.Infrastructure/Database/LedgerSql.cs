@@ -128,6 +128,43 @@ internal static class LedgerSql
             GRANT SELECT ON adastok.ledger_mismatches TO {DatabaseSetup.RuntimeRole};
             """);
 
+    /// <summary>
+    /// Marks the shelf every site already has as its main one, gives each site a quarantine place, and tells earlier
+    /// counts and drafts where they happened. The owner lifts the row policy only inside this migration.
+    /// </summary>
+    public static void AddPlaces(this MigrationBuilder migration)
+    {
+        string[] tables = ["locations", "branches", "stock_counts", "documents"];
+        foreach (var table in tables) migration.Sql($"ALTER TABLE adastok.{table} NO FORCE ROW LEVEL SECURITY;");
+        migration.Sql("""
+            UPDATE adastok.locations SET is_main = true, active = true WHERE kind = 'sellable';
+            INSERT INTO adastok.locations (tenant_id, id, site_id, code, kind, is_main, active) SELECT tenant_id, gen_random_uuid(), id, 'CHECK', 'quarantine', false, true FROM adastok.branches;
+            UPDATE adastok.stock_counts c SET location_id = l.id FROM adastok.locations l WHERE l.tenant_id = c.tenant_id AND l.site_id = c.site_id AND l.is_main;
+            ALTER TABLE adastok.documents DISABLE TRIGGER finished_document;
+            UPDATE adastok.documents d SET place_id = l.id FROM adastok.locations l WHERE l.tenant_id = d.tenant_id AND l.site_id = d.site_id AND l.is_main;
+            ALTER TABLE adastok.documents ENABLE TRIGGER finished_document;
+            """);
+        foreach (var table in tables) migration.Sql($"ALTER TABLE adastok.{table} FORCE ROW LEVEL SECURITY;");
+        migration.Sql($"GRANT UPDATE (name, active) ON adastok.locations TO {DatabaseSetup.RuntimeRole};");
+        migration.CheckMovesInPairs("'move', 'rehold', 'restock'");
+        migration.Sql($"""
+            ALTER VIEW adastok.ledger_mismatches RENAME TO position_mismatches;
+            CREATE VIEW adastok.ledger_mismatches WITH (security_invoker = true) AS
+            SELECT tenant_id, kind, sku_id, document_id FROM adastok.position_mismatches UNION ALL SELECT tenant_id, 'pair', sku_id, document_id FROM adastok.uneven_moves;
+            GRANT SELECT ON adastok.ledger_mismatches TO {DatabaseSetup.RuntimeRole};
+            """);
+    }
+
+    /// <summary>A move takes from one place exactly what it adds to another. This finds one that did not.</summary>
+    public static void CheckMovesInPairs(this MigrationBuilder migration, string kinds) =>
+        migration.Sql($"""
+            CREATE OR REPLACE VIEW adastok.uneven_moves WITH (security_invoker = true) AS
+            SELECT m.tenant_id, m.sku_id, p.document_id FROM adastok.movements m
+            JOIN adastok.postings p ON p.tenant_id = m.tenant_id AND p.id = m.posting_id JOIN adastok.documents d ON d.tenant_id = p.tenant_id AND d.id = p.document_id
+            WHERE d.kind IN ({kinds}) GROUP BY m.tenant_id, m.posting_id, m.sku_id, p.document_id HAVING sum(m.delta) <> 0 OR sum(m.reserved_delta) <> 0;
+            GRANT SELECT ON adastok.uneven_moves TO {DatabaseSetup.RuntimeRole};
+            """);
+
     /// <summary>A saved or discarded document never changes again. A mistake is cancelled with a new document.</summary>
     public static void FreezeFinishedDocuments(this MigrationBuilder migration) =>
         migration.Sql("""
