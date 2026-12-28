@@ -94,7 +94,7 @@
                                     var name = $"c-{line.Id}-{pack.Id}";
                                     var wrong = Error?.Field == $"{line.Id}-{pack.Id}";
                                     <div>
-                                        <label for="@name">@(pack.IsBase ? line.Packs.Count > 1 ? L($"loose {Unit(line.Item.BaseUnit)}", $"{Unit(line.Item.BaseUnit)} lepas") : Unit(line.Item.BaseUnit) : $"{pack.Label} ({Numbers.Format(pack.Factor, Shell.Locale)})")<span class="unseen"> @line.Item.Code</span></label>
+                                        <label for="@name">@(pack.IsBase ? line.Packs.Count > 1 ? L($"loose {Unit(line.Item.BaseUnit)}", $"{Unit(line.Item.BaseUnit)} lepas") : Unit(line.Item.BaseUnit) : $"{pack.Label} ({Numbers.Format(pack.Factor, Shell.Locale)})")<span class="unseen"> @ItemLine.Name(line.Item), @line.Item.Code</span></label>
                                         <input id="@name" name="@name" type="text" inputmode="@(pack.EntryScale == 0 ? "numeric" : "decimal")" value="@Value(line, pack)" autocomplete="off" autofocus="@(Line == line.Id && pack == line.Packs.OrderBy(p => p.IsBase).First())" aria-invalid="@(wrong ? "true" : null)" aria-describedby="@(wrong ? "problem" : null)" />
                                     </div>
                                 }

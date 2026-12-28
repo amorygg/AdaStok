@@ -54,6 +54,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* The bar at the bottom of a phone must never cover what has the focus. */
+@media (max-width: 39.99rem) { html { scroll-padding-bottom: 6rem; } }
 body {
   margin: 0;
   min-height: 100dvh;
@@ -76,7 +78,8 @@ a:hover { text-decoration-thickness: 2px; }
 a:active { color: var(--action-down); }
 a, button, summary, select, label[for], label:has(input) { cursor: pointer; }
 :disabled { cursor: not-allowed; }
-:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
+/* A date field moves the focus between its own parts, down to the calendar button, and only :focus-within sees them all. */
+:focus-visible, input:focus-within, select:focus { outline: 3px solid var(--action); outline-offset: 2px; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: 0.5rem; top: -6rem; z-index: 2; padding: 0.75rem 1rem; background: var(--paper); }
 .skip:focus { top: 0.5rem; }

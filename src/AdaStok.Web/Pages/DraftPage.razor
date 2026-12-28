@@ -62,7 +62,7 @@
                                 @if (line.Left is not null) { <p class="hint">@WorkText.Left(View, line, Shell.Locale)</p> }
                             </div>
                             <div class="amount">
-                                <label for="q-@line.Id">@WorkText.HowMany(line)<span class="unseen"> @line.Item.Code</span></label>
+                                <label for="q-@line.Id">@WorkText.HowMany(line)<span class="unseen"> @ItemLine.Name(line.Item), @line.Item.Code, @ItemLine.Contents(line.Pack, line.Item, Shell.Locale)</span></label>
                                 <input id="q-@line.Id" name="q-@line.Id" type="text" inputmode="@(line.Pack.EntryScale == 0 ? "numeric" : "decimal")" value="@Value(line)" autocomplete="off" autofocus="@(Focus == line.Id)" aria-invalid="@(Wrong(line) ? "true" : null)" aria-describedby="@(Wrong(line) ? "problem" : null)" />
                                 @if (line.Quantity is { } quantity && !line.Pack.IsBase) { <span class="hint">= @Quantity(quantity, line.Item.BaseUnit, Shell.Locale)</span> }
                             </div>

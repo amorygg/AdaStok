@@ -79,7 +79,8 @@ app.UseStatusCodePagesWithReExecute("/status/{0}");
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
-    app.UseHttpsRedirection();
+    // The health check asks from inside the server, where there is no https.
+    app.UseWhen(http => http.Request.Path != "/health", outside => outside.UseHttpsRedirection());
 }
 app.Use((http, next) =>
 {

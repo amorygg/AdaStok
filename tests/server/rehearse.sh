@@ -22,7 +22,7 @@ docker compose up -d --build --wait --quiet-pull 2>&1 | tail -20
 step "Reachable only the way it should be"
 curl -sk -o /dev/null -w '%{http_code}\n' https://localhost/sign-in | grep -x 200
 curl -s -o /dev/null -w '%{redirect_url}\n' http://localhost/sign-in | grep -x https://localhost/sign-in
-curl -sk -o /dev/null -w '%{http_code}\n' -H 'Host: jahat.example' https://localhost/sign-in | grep -vx 200
+curl -sk -H 'Host: jahat.example' https://localhost/sign-in | grep -q AdaStok && { echo "answers to any name"; exit 1; } || echo "answers only to its own name"
 curl -skI https://localhost/sign-in | grep -i '^strict-transport-security\|^content-security-policy' || true
 docker compose exec -T db psql -h 127.0.0.1 -U adastok_app -d adastok -c 'SELECT 1' < /dev/null 2>&1 | grep -q 'password' && echo "the database asks for a password"
 

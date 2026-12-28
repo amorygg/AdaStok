@@ -27,9 +27,9 @@ PGBACKREST_REPO1_CIPHER_PASS=$(random)
 #PGBACKREST_REPO1_S3_KEY=
 #PGBACKREST_REPO1_S3_KEY_SECRET=
 END
-echo "ConnectionStrings__Owner=Host=db;Database=adastok;Username=adastok_owner;Password=$owner" > secrets/owner.env
+echo "ConnectionStrings__Owner=Host=db;Database=adastok;Username=adastok_owner;Password=$owner;Gss Encryption Mode=Disable" > secrets/owner.env
 cat > secrets/app.env <<END
-ConnectionStrings__App=Host=db;Database=adastok;Username=adastok_app;Password=$app;Maximum Pool Size=60
+ConnectionStrings__App=Host=db;Database=adastok;Username=adastok_app;Password=$app;Maximum Pool Size=60;Gss Encryption Mode=Disable
 KeyCertificate__Password=$keys
 # The mail server that sends confirmations, invitations and password links.
 Smtp__Host=

@@ -85,13 +85,13 @@
                                 @if (line.Accepted + line.Checking > 0) { <p class="hint">@L($"{Quantity(line.Accepted + line.Checking, line.Item.BaseUnit, Shell.Locale)} already delivered", $"{Quantity(line.Accepted + line.Checking, line.Item.BaseUnit, Shell.Locale)} sudah dikirim")</p> }
                             </div>
                             <div class="amount">
-                                <label for="q-@line.Id">@(line.Pack.IsBase ? L($"How many {Unit(line.Item.BaseUnit)}?", $"Berapa {Unit(line.Item.BaseUnit)}?") : L($"How many {line.Pack.Label}?", $"Berapa {line.Pack.Label}?"))<span class="unseen"> @line.Item.Code</span></label>
+                                <label for="q-@line.Id">@(line.Pack.IsBase ? L($"How many {Unit(line.Item.BaseUnit)}?", $"Berapa {Unit(line.Item.BaseUnit)}?") : L($"How many {line.Pack.Label}?", $"Berapa {line.Pack.Label}?"))<span class="unseen"> @ItemLine.Name(line.Item), @line.Item.Code</span></label>
                                 <input id="q-@line.Id" name="q-@line.Id" type="text" inputmode="@(line.Pack.EntryScale == 0 ? "numeric" : "decimal")" value="@(Typed?.GetValueOrDefault($"q-{line.Id}") ?? (line.Entered is { } n ? Numbers.Format(n, Shell.Locale) : null))" autocomplete="off" autofocus="@(Line == line.Id)" aria-invalid="@(Error?.Field == $"q-{line.Id}" ? "true" : null)" aria-describedby="@(Error?.Field == $"q-{line.Id}" ? "problem" : null)" />
                             </div>
                             @if (View.SeesCost)
                             {
                                 <div class="amount">
-                                    <label for="p-@line.Id">@L($"Price per {ItemLine.PackName(line.Pack)} ({View.Currency})", $"Harga per {ItemLine.PackName(line.Pack)} ({View.Currency})")<span class="unseen"> @line.Item.Code</span></label>
+                                    <label for="p-@line.Id">@L($"Price per {ItemLine.PackName(line.Pack)} ({View.Currency})", $"Harga per {ItemLine.PackName(line.Pack)} ({View.Currency})")<span class="unseen"> @ItemLine.Name(line.Item), @line.Item.Code</span></label>
                                     <input id="p-@line.Id" name="p-@line.Id" type="text" inputmode="decimal" value="@(Typed?.GetValueOrDefault($"p-{line.Id}") ?? (line.Price is { } p ? Numbers.Format(p, Shell.Locale) : null))" autocomplete="off" aria-invalid="@(Error?.Field == $"p-{line.Id}" ? "true" : null)" aria-describedby="@(Error?.Field == $"p-{line.Id}" ? "problem" : null)" />
                                 </div>
                             }
