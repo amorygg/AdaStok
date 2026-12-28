@@ -83,7 +83,7 @@ internal static class Businesses
         business.MapGet("/people", async (Guid tenant, string? done, HttpContext http, People people, CancellationToken cancel) =>
             await PeopleAsync(tenant, http, people, cancel, done: done));
         changes.MapPost("/people/invite", async (Guid tenant, [FromForm] string? email, [FromForm] string? role, [FromForm] string? site,
-            HttpContext http, People people, IMailer mail, CancellationToken cancel) =>
+            HttpContext http, People people, IMailer mail, PublicAddress address, CancellationToken cancel) =>
         {
             var (roleId, siteId, invalid) = ReadTarget(role, site);
             var invited = invalid is null ? await people.InviteAsync(http.User.Caller(), tenant, email, roleId, siteId, cancel) : null;
@@ -91,7 +91,7 @@ internal static class Businesses
                 return await PeopleAsync(tenant, http, people, cancel, error, email: email, role: role, site: site);
             if (!invited!.Result.Ok) return Reply.Refuse(http, invited.Shell, invited.Result.Error!);
 
-            var link = $"{http.Request.Scheme}://{http.Request.Host}/invite/{invited.Result.Value}";
+            var link = $"{address.Of(http)}/invite/{invited.Result.Value}";
             var name = invited.Shell!.BusinessName;
             await mail.SendAsync(email!.Trim(), L($"Join {name} on AdaStok", $"Bergabung dengan {name} di AdaStok"),
                 L($"{invited.Shell.MemberName} invited you to join {name} on AdaStok. Open this link within 7 days:\n{link}",

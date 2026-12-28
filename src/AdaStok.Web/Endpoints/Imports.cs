@@ -32,7 +32,7 @@ internal static class Imports
             var visit = await imports.UploadAsync(http.User.Caller(), tenant, bytes, file.FileName, DateOnly.TryParseExact(countedOn, "yyyy-MM-dd", out var day) ? day : null, cancel);
             return Reply.CanCorrect(visit.Result.Error) ? await UploadPageAsync(tenant, http, imports, visit.Result.Error, cancel, countedOn)
                 : Reply.Show(http, visit, done => Results.LocalRedirect($"/b/{tenant}/imports/{done.JobId}{(done.SeenBefore ? "?done=seen_before" : "")}"));
-        });
+        }).RequireRateLimiting(ReportPages.HeavyLimit);
 
         pages.MapGet("/{job:guid}", (Guid tenant, Guid job, string? done, HttpContext http, OpeningImports imports, CancellationToken cancel) => JobAsync(tenant, job, http, imports, cancel, done));
         pages.MapGet("/{job:guid}/columns", (Guid tenant, Guid job, HttpContext http, OpeningImports imports, CancellationToken cancel) => JobAsync(tenant, job, http, imports, cancel, columns: true));

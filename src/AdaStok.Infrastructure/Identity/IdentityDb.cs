@@ -1,4 +1,5 @@
 using AdaStok.Infrastructure.Database;
+using AdaStok.Infrastructure.Mail;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -19,6 +20,7 @@ public sealed class IdentityDb(DbContextOptions<IdentityDb> options)
     public const string Schema = "identity";
 
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+    public DbSet<OutgoingMail> OutgoingMail => Set<OutgoingMail>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -35,6 +37,12 @@ public sealed class IdentityDb(DbContextOptions<IdentityDb> options)
         model.Entity<IdentityUserLogin<Guid>>().ToTable("user_logins");
         model.Entity<IdentityUserToken<Guid>>().ToTable("user_tokens");
         model.Entity<DataProtectionKey>().ToTable("data_protection_keys");
+        model.Entity<OutgoingMail>(mail =>
+        {
+            mail.ToTable("outgoing_mail");
+            mail.Property(m => m.Id).ValueGeneratedNever();
+            mail.HasIndex(m => m.NextTryAt);
+        });
         SnakeCase.NameColumns(model);
     }
 }

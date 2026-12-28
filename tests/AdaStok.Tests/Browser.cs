@@ -16,8 +16,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AdaStok.Tests;
 
 /// <summary>The real app with production cookie and transport settings, on the test database.</summary>
-public sealed class TestApp(TestDatabase db) : WebApplicationFactory<Program>
+public sealed class TestApp(TestDatabase db, params (string Name, string Value)[] settings) : WebApplicationFactory<Program>
 {
+    private static readonly Lazy<string> Certificate = new(MakeCertificate);
     public const string Password = "kata sandi panjang";
     public Outbox Mail { get; } = new();
 
@@ -27,12 +28,26 @@ public sealed class TestApp(TestDatabase db) : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:App", db.AppConnection);
         builder.UseSetting("Smtp:Host", "replaced-below");
         builder.UseSetting("SignInAttemptsPerMinute", "100000");
+        builder.UseSetting("PagesPerSecond", "100000");
+        builder.UseSetting("PublicUrl", "https://localhost");
+        builder.UseSetting("KeyCertificate:Path", Certificate.Value);
+        builder.UseSetting("KeyCertificate:Password", Password);
+        foreach (var (name, value) in settings) builder.UseSetting(name, value);
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IMailer>(Mail);
             // Rechecks the account on every request, so tests see at once what users see within a minute.
             services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
         });
+    }
+
+    private static string MakeCertificate()
+    {
+        using var key = RSA.Create(2048);
+        using var certificate = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=AdaStok tests", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var path = Path.Combine(AppContext.BaseDirectory, "test-keys.pfx");
+        File.WriteAllBytes(path, certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx, Password));
+        return path;
     }
 
     public Browser Open(string language = "en") => new(this, language);

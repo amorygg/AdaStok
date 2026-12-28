@@ -1,15 +1,12 @@
 using System.Globalization;
-using System.Threading.RateLimiting;
 using AdaStok.Infrastructure;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Mail;
 using AdaStok.Web;
 using AdaStok.Web.Endpoints;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
-using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 string Connection(string name) => builder.Configuration.GetConnectionString(name)
@@ -26,7 +23,7 @@ if (args.Contains("migrate"))
 var services = builder.Services;
 services.AddAdaStokData(Connection("App"));
 services.AddHostedService<Clock>();
-services.AddDataProtection().SetApplicationName("AdaStok").PersistKeysToDbContext<IdentityDb>();
+builder.AddHosting();
 services.AddIdentityCore<AppUser>(options =>
     {
         options.User.RequireUniqueEmail = true;
@@ -38,7 +35,7 @@ services.AddIdentityCore<AppUser>(options =>
         options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
         options.Tokens.AuthenticatorIssuer = "AdaStok";
     })
-    .AddEntityFrameworkStores<IdentityDb>().AddSignInManager().AddDefaultTokenProviders();
+    .AddEntityFrameworkStores<IdentityDb>().AddUserStore<AccountStore>().AddSignInManager().AddDefaultTokenProviders();
 services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
 services.ConfigureApplicationCookie(options =>
 {
@@ -68,17 +65,7 @@ services.Configure<SecurityStampValidatorOptions>(options =>
 services.AddAuthorization();
 services.AddAntiforgery();
 services.AddRazorComponents();
-services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    var perMinute = builder.Configuration.GetValue("SignInAttemptsPerMinute", 30);
-    options.AddPolicy(Accounts.AttemptLimit, http => RateLimitPartition.GetFixedWindowLimiter(
-        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1) }));
-    options.AddPolicy(ReportPages.DownloadLimit, http => RateLimitPartition.GetConcurrencyLimiter(
-        http.Request.RouteValues["tenant"]?.ToString()?.ToLowerInvariant() ?? "unknown",
-        _ => new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 4 }));
-});
+builder.AddLimits();
 services.Configure<RequestLocalizationOptions>(options =>
 {
     options.SupportedCultures = options.SupportedUICultures = [.. Lang.Supported.Select(l => new CultureInfo(l))];
@@ -87,14 +74,16 @@ services.Configure<RequestLocalizationOptions>(options =>
         [new CookieRequestCultureProvider { CookieName = Accounts.LanguageCookie }, new AcceptLanguageHeaderRequestCultureProvider()];
 });
 if (builder.Configuration.GetSection("Smtp").Get<SmtpSettings>() is { Host.Length: > 0 } smtp)
-    services.AddSingleton<IMailer>(new SmtpMailer(smtp));
+    services.AddSingleton<IMailTransport>(new SmtpMailer(smtp));
 else if (builder.Environment.IsDevelopment())
-    services.AddSingleton<IMailer, LogMailer>();
+    services.AddSingleton<IMailTransport, LogMailer>();
 else
     throw new InvalidOperationException("Set Smtp:Host, Smtp:Port, Smtp:User, Smtp:Password and Smtp:From. People cannot confirm accounts without email.");
+services.AddSingleton<MailQueue>().AddSingleton<IMailer>(s => s.GetRequiredService<MailQueue>()).AddHostedService<MailSender>();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler("/error");
 app.UseStatusCodePagesWithReExecute("/status/{0}");
 if (!app.Environment.IsDevelopment())
@@ -109,6 +98,8 @@ app.Use((http, next) =>
     headers.XContentTypeOptions = "nosniff";
     // Invitation and reset links carry secrets in the address.
     headers["Referrer-Policy"] = "same-origin";
+    headers["Cross-Origin-Opener-Policy"] = "same-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
     http.Response.OnStarting(() =>
     {
         // Back must not reveal the previous operator's page on a shared station.
@@ -119,12 +110,13 @@ app.Use((http, next) =>
 });
 app.UseRequestLocalization();
 app.UseRouting();
-app.UseRateLimiter();
 app.UseAuthentication();
+// After authentication, so each person has a limit of their own even when a whole shop shares one address.
+app.UseRateLimiter();
 app.UseAuthorization();
 app.UseAntiforgery();
 
-app.MapStaticAssets();
+app.MapStaticAssets().DisableRateLimiting();
 app.MapGet("/health", async (IdentityDb db, CancellationToken cancel) => await db.Database.CanConnectAsync(cancel) ? Results.Ok() : Results.StatusCode(503));
 app.MapAccounts();
 app.MapBusinesses();

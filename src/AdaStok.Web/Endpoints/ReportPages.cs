@@ -9,14 +9,14 @@ namespace AdaStok.Web.Endpoints;
 /// <summary>Reports on screen, and the same rows as a spreadsheet.</summary>
 internal static class ReportPages
 {
-    /// <summary>One download at a time for each business, so a large file never slows down the counter of another.</summary>
-    public const string DownloadLimit = "downloads";
+    /// <summary>One large file at a time for each business, so it never slows down the counter of another.</summary>
+    public const string HeavyLimit = "heavy";
     private const string Spreadsheet = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     public static void MapReports(this WebApplication app)
     {
         var pages = app.MapGroup("/b/{tenant:guid}/reports").RequireAuthorization();
-        var downloads = app.MapPosts().MapGroup("/b/{tenant:guid}/reports").RequireAuthorization().RequireRateLimiting(DownloadLimit);
+        var downloads = app.MapPosts().MapGroup("/b/{tenant:guid}/reports").RequireAuthorization().RequireRateLimiting(HeavyLimit);
 
         pages.MapGet("", async (Guid tenant, HttpContext http, TenantGate gate, CancellationToken cancel) =>
         {

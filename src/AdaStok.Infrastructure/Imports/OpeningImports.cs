@@ -41,6 +41,7 @@ public sealed class OpeningImports(TenantGate gate)
     {
         var fingerprint = Convert.ToHexStringLower(SHA256.HashData(file));
         Outcome<Sheet>? read = null;
+        using var turn = await HeavyWork.TakeTurnAsync(cancel);
         return await gate.RunAsync<Uploaded>(caller, tenantId, ToImport, async scope =>
         {
             if (await scope.Db.ImportJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Fingerprint == fingerprint && j.State != ImportState.Discarded, cancel) is { } before)

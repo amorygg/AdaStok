@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using AdaStok.Core;
 using AdaStok.Core.Access;
+using AdaStok.Core.Catalog;
 using AdaStok.Core.Settings;
 using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Stock;
@@ -21,15 +22,23 @@ public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask>
 
 public sealed class Workspaces(TenantGate gate, TimeProvider clock)
 {
+    private const int MostBusinesses = 20;
+
+    /// <summary>Names appear in emails to people who are not members yet, so they must not carry an address to click.</summary>
+    public static bool HasLink(string name) => name.Contains("://") || name.Contains("www.", StringComparison.OrdinalIgnoreCase);
+
     public async Task<Outcome<Guid>> CreateAsync(Guid userId, string memberName, string email, NewBusiness form, CancellationToken cancel = default)
     {
         if (BusinessTemplate.Find(form.Template) is not { } template)
             return Error.Invalid("unknown_template", nameof(form.Template));
-        if (string.IsNullOrWhiteSpace(form.Name) || form.Name.Trim().Length > 100)
+        form = form with { Name = Variants.Clean(form.Name), SiteName = Variants.Clean(form.SiteName) };
+        if (form.Name.Length is 0 or > 100)
             return Error.Invalid("name_required", nameof(form.Name));
+        if (HasLink(form.Name))
+            return Error.Invalid("name_link", nameof(form.Name));
         if (Sites.CheckCode(form.SiteCode) is { } badCode)
             return badCode with { Field = nameof(form.SiteCode) };
-        if (string.IsNullOrWhiteSpace(form.SiteName) || form.SiteName.Trim().Length > 100)
+        if (form.SiteName.Length is 0 or > 100)
             return Error.Invalid("name_required", nameof(form.SiteName));
         var settings = template.Start(form.Currency, form.TimeZone, form.Locale);
         if (settings.Validate().FirstOrDefault() is { } invalid)
@@ -37,8 +46,11 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
 
         // Derived from the account, so a repeated submit finds its own business and a forged key cannot name someone else's.
         var tenantId = new Guid(SHA256.HashData([.. userId.ToByteArray(), .. form.FormKey.ToByteArray()]).AsSpan(0, 16));
-        if ((await gate.WorkspacesAsync(userId, cancel)).Any(w => w.TenantId == tenantId))
+        var mine = await gate.WorkspacesAsync(userId, cancel);
+        if (mine.Any(w => w.TenantId == tenantId))
             return tenantId;
+        if (mine.Count >= MostBusinesses)
+            return Error.Conflict("business_many", nameof(form.Name));
 
         try
         {

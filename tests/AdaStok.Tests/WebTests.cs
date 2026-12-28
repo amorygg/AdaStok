@@ -102,8 +102,11 @@ public sealed class SignInTests(TestDatabase db)
         var thief = app.Open();
         thief.Email = citra.Email;
         for (var i = 0; i < 5; i++) await thief.SignInAsync("a wrong password");
+        // The right password does not help now, and the answer still does not tell that this account exists.
         await thief.SignInAsync();
-        Assert.Contains("Too many attempts", thief.Text);
+        Assert.Equal(unconfirmed, thief.Page.QuerySelector(".problem")!.TextContent);
+        await thief.GoAsync("/businesses");
+        Assert.StartsWith("/sign-in", thief.Path);
     }
 
     [Fact]
@@ -389,6 +392,15 @@ public sealed class SurfaceTests(TestDatabase db)
             Assert.Equal(HttpStatusCode.NotFound, stranger.Status);
             Assert.NotNull(stranger.Page.QuerySelector("main a, header a[href='/']"));
         }
+        // Mail programs cut long links off.
+        foreach (var path in new[] { "/confirm-email", "/confirm-email?user=0194&token=abc", $"/confirm-email?user={Guid.NewGuid()}&token=***" })
+        {
+            await stranger.GoAsync(path);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, stranger.Status);
+        }
+        await stranger.GoAsync("/reset-password?user=0194&token=abc");
+        await stranger.SubmitAsync("/reset-password", ("Password", TestApp.Password));
+        Assert.Contains("This link has expired or was already used.", stranger.Text);
     }
 
     [Fact]

@@ -18,6 +18,7 @@ public static class SheetReader
     public const int MostRows = 10_000;
     public const int MostColumns = 40;
     private const int MostText = 500;
+    private const int WidestRow = 1000;
     /// <summary>A small archive can unpack to gigabytes, so the unpacked size is checked first.</summary>
     private const long MostUnpacked = 80L * 1024 * 1024;
 
@@ -104,28 +105,36 @@ public static class SheetReader
         var book = document.WorkbookPart!;
         var visible = book.Workbook!.Descendants<DocumentFormat.OpenXml.Spreadsheet.Sheet>().Where(s => s.State is null || s.State.Value == SheetStateValues.Visible).ToList();
         if (visible.Count == 0) return Error.Invalid("file_empty", "File");
-        var shared = SharedText(book);
+        if (SharedText(book) is not { } shared) return Error.Invalid("file_large", "File");
         var rows = new List<SheetRow>();
         using var reader = OpenXmlReader.Create((WorksheetPart)book.GetPartById(visible[0].Id!));
+        var (cells, kinds, number, seen) = (new List<string>(), new StringBuilder(), 0, 0);
+        void Close() { if (number > 0) rows.Add(new(number, [.. cells], kinds.ToString())); cells.Clear(); kinds.Clear(); }
         while (reader.Read())
         {
-            if (reader.ElementType != typeof(Row) || !reader.IsStartElement) continue;
-            var row = (Row)reader.LoadCurrentElement()!;
-            if (rows.Count > MostRows) return Error.Invalid("file_rows", "File");
-            var cells = new List<string>();
-            var kinds = new StringBuilder();
-            foreach (var cell in row.Elements<Cell>())
+            if (!reader.IsStartElement) continue;
+            if (reader.ElementType == typeof(Row))
             {
+                Close();
+                seen = 0;
+                if (rows.Count > MostRows) return Error.Invalid("file_rows", "File");
+                number = int.TryParse(reader.Attributes.FirstOrDefault(a => a.LocalName == "r").Value, out var given) && given > 0 ? given : rows.Count + 1;
+            }
+            // One cell at a time. A small file can hold a row of millions of cells, which would fill the memory as a whole.
+            else if (reader.ElementType == typeof(Cell) && number > 0)
+            {
+                if (++seen > WidestRow) return Error.Invalid("file_columns", "File");
+                var cell = (Cell)reader.LoadCurrentElement()!;
                 var column = ColumnIndex(cell.CellReference?.Value) ?? cells.Count;
                 if (column >= MostColumns && string.IsNullOrEmpty(cell.CellValue?.Text)) continue;
-                if (column > 1000) return Error.Invalid("file_columns", "File");
+                if (column > WidestRow) return Error.Invalid("file_columns", "File");
                 while (cells.Count < column) { cells.Add(""); kinds.Append('t'); }
                 var (text, kind) = Value(cell, shared);
                 cells.Add(text);
                 kinds.Append(kind);
             }
-            rows.Add(new((int)(row.RowIndex?.Value ?? (uint)rows.Count + 1), [.. cells], kinds.ToString()));
         }
+        Close();
         return Finish(visible[0].Name?.Value, [.. visible.Skip(1).Select(s => s.Name?.Value ?? "")], rows);
     }
 
@@ -141,13 +150,17 @@ public static class SheetReader
             ? (((decimal)number).ToString("0.#############", CultureInfo.InvariantCulture), 'n') : (cell.CellValue.Text, 't');
     }
 
-    private static List<string> SharedText(WorkbookPart book)
+    private static List<string>? SharedText(WorkbookPart book)
     {
         var texts = new List<string>();
         if (book.SharedStringTablePart is not { } part) return texts;
         using var reader = OpenXmlReader.Create(part);
         while (reader.Read())
-            if (reader.ElementType == typeof(SharedStringItem) && reader.IsStartElement) texts.Add(((SharedStringItem)reader.LoadCurrentElement()!).InnerText);
+            if (reader.ElementType == typeof(SharedStringItem) && reader.IsStartElement)
+            {
+                if (texts.Count > (MostRows + 1) * MostColumns) return null;
+                texts.Add(((SharedStringItem)reader.LoadCurrentElement()!).InnerText);
+            }
         return texts;
     }
 

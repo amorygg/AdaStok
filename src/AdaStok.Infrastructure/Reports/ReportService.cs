@@ -77,6 +77,7 @@ public sealed class ReportService(TenantGate gate)
     public async Task<Visit<Stream>> DownloadAsync<T>(Caller caller, Guid tenantId, Report<T> report, ReportFilter filter, Func<ReportCover, IReadOnlyList<ExtraField>, SheetLayout<T>> describe, CancellationToken cancel = default)
     {
         Workbook? book = null;
+        using var turn = await HeavyWork.TakeTurnAsync(cancel);
         try
         {
             var visit = await gate.RunAsync<Stream>(caller, tenantId, ToRead with { Snapshot = true }, async scope =>

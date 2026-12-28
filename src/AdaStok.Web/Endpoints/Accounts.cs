@@ -2,6 +2,8 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using AdaStok.Core;
+using AdaStok.Core.Access;
+using AdaStok.Core.Catalog;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Mail;
 using AdaStok.Infrastructure.Tenancy;
@@ -89,11 +91,11 @@ internal static class Accounts
         if (result.RequiresTwoFactor)
             return Results.LocalRedirect($"/sign-in/code?returnUrl={Uri.EscapeDataString(target)}");
         if (!result.Succeeded)
-            return Reply.Page<SignInPage>(new
-            {
-                ReturnUrl = target, Station = ReadStation(http), Email = email,
-                Error = Error.Invalid(result.IsLockedOut ? "locked_out" : "sign_in_failed", "Email"),
-            }, 422);
+        {
+            // Unknown, unconfirmed and locked accounts are refused before the password is looked at.
+            if (result.IsLockedOut || result.IsNotAllowed || await users.FindByNameAsync(email?.Trim() ?? "") is null) PretendToCheck(users, password ?? "");
+            return Reply.Page<SignInPage>(new { ReturnUrl = target, Station = ReadStation(http), Email = email, Error = Error.Invalid("sign_in_failed", "Email") }, 422);
+        }
         UseLanguage(http, (await users.FindByNameAsync(email!.Trim()))!.Language);
         return Results.LocalRedirect(target);
     }
@@ -137,16 +139,18 @@ internal static class Accounts
     private static async Task<IResult> RegisterAsync(HttpContext http, UserManager<AppUser> users, IMailer mail,
         [FromForm] string? name, [FromForm] string? email, [FromForm] string? password, [FromForm] string? returnUrl)
     {
-        (name, email, password) = (name?.Trim() ?? "", email?.Trim() ?? "", password ?? "");
+        (name, email, password) = (Variants.Clean(name), email?.Trim() ?? "", password ?? "");
         var target = Reply.Local(returnUrl);
-        var error = name.Length is 0 or > 100 ? Error.Invalid("name_required", "Name")
+        var error = name.Length is 0 or > 100 ? Error.Invalid("name_required", "Name") : Workspaces.HasLink(name) ? Error.Invalid("name_link", "Name")
             : !System.Net.Mail.MailAddress.TryCreate(email, out var address) || address.Address != email || email.Length > 256 ? Error.Invalid("email_invalid", "Email")
-            : password.Length < PasswordLength ? Error.Invalid("password_short", "Password") : null;
+            : password.Length < PasswordLength ? Error.Invalid("password_short", "Password")
+            : Passwords.IsGuessable(password, email, name) ? Error.Invalid("password_common", "Password") : null;
         if (error is null)
         {
             // The answer on screen is the same whether or not the address is known. Only its inbox learns the difference.
             if (await users.FindByEmailAsync(email) is { } existing)
             {
+                PretendToCheck(users, password);
                 if (existing.EmailConfirmed)
                     await mail.SendAsync(email, L("You already have an AdaStok account", "Anda sudah punya akun AdaStok"),
                         L($"Someone tried to create an account with this address. Sign in at {Origin(http)}/sign-in, or reset your password at {Origin(http)}/forgot-password. If this was not you, ignore this email.",
@@ -176,7 +180,7 @@ internal static class Accounts
 
     private static async Task<IResult> ConfirmEmailAsync(UserManager<AppUser> users, string? user, string? token, string? returnUrl)
     {
-        var confirmed = await users.FindByIdAsync(user ?? "") is { } account && (await users.ConfirmEmailAsync(account, Decode(token))).Succeeded;
+        var confirmed = await FindAsync(users, user) is { } account && (await users.ConfirmEmailAsync(account, Decode(token))).Succeeded;
         return Reply.Page<ConfirmEmailPage>(new { Confirmed = confirmed, ReturnUrl = Reply.Local(returnUrl) }, confirmed ? 200 : 422);
     }
 
@@ -201,7 +205,11 @@ internal static class Accounts
     {
         if ((password ?? "").Length < PasswordLength)
             return Reply.Page<ResetPasswordPage>(new { User = user, Token = token, Error = Error.Invalid("password_short", "Password") }, 422);
-        if (await users.FindByIdAsync(user ?? "") is { } account && (await users.ResetPasswordAsync(account, Decode(token), password!)).Succeeded)
+        var found = await FindAsync(users, user);
+        // Said only to someone with a working link, because it depends on the name and address of the account.
+        if (found is not null && Passwords.IsGuessable(password!, found.Email!, found.DisplayName) && await users.VerifyUserTokenAsync(found, users.Options.Tokens.PasswordResetTokenProvider, UserManager<AppUser>.ResetPasswordTokenPurpose, Decode(token)))
+            return Reply.Page<ResetPasswordPage>(new { User = user, Token = token, Error = Error.Invalid("password_common", "Password") }, 422);
+        if (found is { } account && (await users.ResetPasswordAsync(account, Decode(token), password!)).Succeeded)
         {
             await users.SetLockoutEndDateAsync(account, null);
             return Results.LocalRedirect("/sign-in");
@@ -306,7 +314,15 @@ internal static class Accounts
     private static CookieOptions Lasting(HttpContext http) =>
         new() { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, MaxAge = TimeSpan.FromDays(365), IsEssential = true };
 
-    private static string Origin(HttpContext http) => $"{http.Request.Scheme}://{http.Request.Host}";
+    /// <summary>Links get cut off in emails. An ID that is no longer one means nobody, not an error.</summary>
+    private static async Task<AppUser?> FindAsync(UserManager<AppUser> users, string? id) => Guid.TryParse(id, out _) ? await users.FindByIdAsync(id) : null;
+
+    private static string Origin(HttpContext http) => http.RequestServices.GetRequiredService<PublicAddress>().Of(http);
+
+    /// <summary>Takes as long as checking a real password. Otherwise the time to answer tells which addresses have an account.</summary>
+    private static void PretendToCheck(UserManager<AppUser> users, string password) => users.PasswordHasher.VerifyHashedPassword(Nobody, NobodysHash, password);
+    private static readonly AppUser Nobody = new();
+    private static readonly string NobodysHash = new PasswordHasher<AppUser>().HashPassword(Nobody, Guid.NewGuid().ToString());
     private static string Encode(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
 
     private static string Decode(string? token)

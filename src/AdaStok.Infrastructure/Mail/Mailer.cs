@@ -18,20 +18,20 @@ public sealed class SmtpSettings
     public string From { get; init; } = "";
 }
 
-public sealed class SmtpMailer(SmtpSettings settings) : IMailer
+public sealed class SmtpMailer(SmtpSettings settings) : IMailTransport
 {
-    public async Task SendAsync(string to, string subject, string body, CancellationToken cancel = default)
+    public async Task DeliverAsync(string to, string subject, string body, CancellationToken cancel)
     {
-        using var client = new SmtpClient(settings.Host, settings.Port) { EnableSsl = true, Credentials = new NetworkCredential(settings.User, settings.Password) };
+        using var client = new SmtpClient(settings.Host, settings.Port) { EnableSsl = true, Timeout = 30_000, Credentials = new NetworkCredential(settings.User, settings.Password) };
         using var message = new MailMessage(settings.From, to, subject, body);
         await client.SendMailAsync(message, cancel);
     }
 }
 
 /// <summary>Development only. Prints the message, including its secret link, in the server window.</summary>
-public sealed class LogMailer(ILogger<LogMailer> log) : IMailer
+public sealed class LogMailer(ILogger<LogMailer> log) : IMailTransport
 {
-    public Task SendAsync(string to, string subject, string body, CancellationToken cancel = default)
+    public Task DeliverAsync(string to, string subject, string body, CancellationToken cancel)
     {
         log.LogInformation("Email to {To}\n{Subject}\n\n{Body}", to, subject, body);
         return Task.CompletedTask;

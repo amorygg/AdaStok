@@ -16,6 +16,8 @@ public sealed record InvitationOffer(string BusinessName, string RoleKey, string
 public sealed class People(TenantGate gate, TimeProvider clock)
 {
     private static readonly TimeSpan InvitationLife = TimeSpan.FromDays(7);
+    /// <summary>More than a shop ever needs. Without it anyone could use a business to send mail to strangers.</summary>
+    private const int InvitationsPerDay = 50;
 
     public Task<Visit<PeopleView>> ListAsync(Caller caller, Guid tenantId, CancellationToken cancel = default) =>
         gate.RunAsync<PeopleView>(caller, tenantId, Needs.BusinessWide(Permissions.ManageMembers), async scope =>
@@ -46,6 +48,9 @@ public sealed class People(TenantGate gate, TimeProvider clock)
             if (error is not null) return error;
             if (await scope.Db.Assignments.AnyAsync(a => a.EndsAt == null && a.RoleId == roleId && a.SiteId == siteId && a.Member.Email.ToUpper() == normalized, cancel))
                 return Error.Conflict("already_has_role", "Email");
+
+            var yesterday = scope.Now.AddDays(-1);
+            if (await scope.Db.Invitations.CountAsync(i => i.CreatedAt > yesterday, cancel) >= InvitationsPerDay) return Error.Conflict("invite_many", "Email");
 
             foreach (var open in await scope.Db.Invitations
                 .Where(i => i.NormalizedEmail == normalized && i.RoleId == roleId && i.SiteId == siteId && i.AcceptedAt == null && i.RevokedAt == null).ToListAsync(cancel))
