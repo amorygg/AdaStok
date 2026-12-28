@@ -66,6 +66,8 @@ public sealed class Document : TenantRow
     public Guid? ToPlaceId { get; set; }
     /// <summary>The site a transfer is sent to. Until it arrives, the goods belong to the site that sent them.</summary>
     public Guid? ToSiteId { get; set; }
+    /// <summary>The purchase order this delivery belongs to. Empty when the shop bought without one.</summary>
+    public Guid? OrderId { get; set; }
     public int Version { get; set; } = 1;
     public Membership CreatedBy { get; set; } = null!;
     public Membership AssignedTo { get; set; } = null!;
@@ -79,6 +81,9 @@ public sealed class Supplier : TenantRow
     public Guid Id { get; set; }
     public required string Name { get; set; }
     public required string NameKey { get; set; }
+    public string? Contact { get; set; }
+    /// <summary>How long a delivery usually takes after ordering.</summary>
+    public int? LeadDays { get; set; }
 }
 
 /// <summary>Reserves a supplier's slip number for one delivery. Cancelling the delivery releases it for the corrected entry.</summary>
@@ -109,6 +114,8 @@ public sealed class DocumentLine : TenantRow
     public Condition Condition { get; set; }
     /// <summary>The line these goods came from. It limits how much can be decided about them, and only once.</summary>
     public Guid? SourceLineId { get; set; }
+    /// <summary>The order line these goods count towards. Later decisions about them keep it, so the order always knows.</summary>
+    public Guid? OrderLineId { get; set; }
     /// <summary>The reservation this line takes goods from, or gives back.</summary>
     public Guid? HoldId { get; set; }
     public Document Document { get; set; } = null!;

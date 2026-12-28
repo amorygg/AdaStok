@@ -381,7 +381,7 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
 @page large { size: 60mm 40mm; margin: 0; }
 @page sheet { size: A4; margin: 10mm; }
 @media print {
-  .top, .tabs, form, .skip, .button { display: none; }
+  .top, .tabs, form, .skip, .button, .screen, .note { display: none; }
   main:has(.labels) { max-width: none; padding: 0; gap: 0; display: block; }
   main:has(.labels) > :not(.labels) { display: none; }
   .small .label { page: small; break-after: page; }

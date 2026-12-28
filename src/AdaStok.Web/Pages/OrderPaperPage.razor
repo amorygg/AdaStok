@@ -1,0 +1,36 @@
+@* What the supplier gets. The print style leaves out the app around it. *@
+<Frame Shell="Shell" Site="View.Site" Title="@($"{L("Purchase order", "Pesanan pembelian")} {View.Number}")">
+    @if (View.State is OrderState.Draft or OrderState.Waiting) { <p class="note">@L("This order is not approved or sent yet. It may still change.", "Pembelian ini belum disetujui atau dikirim. Isinya masih bisa berubah.")</p> }
+    <p class="screen"><button class="primary" type="button" data-print hidden>@L("Print or save as PDF", "Cetak atau simpan sebagai PDF")</button> <a href="/b/@Shell.TenantId/orders/@View.Id">@L("Back to the order", "Kembali ke pembelian")</a></p>
+    <dl class="facts">
+        <div><dt>@L("From", "Dari")</dt><dd><strong>@Shell.BusinessName</strong></dd></div>
+        <div><dt>@L("To", "Kepada")</dt><dd><strong>@View.Supplier</strong>@(View.Contact is null ? "" : $", {View.Contact}")</dd></div>
+        <div><dt>@L("Deliver to", "Dikirim ke")</dt><dd>@View.Site.Name</dd></div>
+        <div><dt>@L("Expected delivery", "Perkiraan tiba")</dt><dd>@Day(View.ExpectedOn)</dd></div>
+        @if (View.Note is not null) { <div><dt>@L("Note", "Catatan")</dt><dd>@View.Note</dd></div> }
+    </dl>
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Amount", "Jumlah")</th>@if (View.SeesCost) { <th scope="col">@L("Price", "Harga")</th><th scope="col">@L("Subtotal", "Subtotal")</th> }</tr></thead>
+        <tbody>
+            @foreach (var line in View.Lines)
+            {
+                <tr>
+                    <th scope="row">@ItemLine.Name(line.Item) <span class="hint">@line.Item.Code</span></th>
+                    <td data-label="@L("Amount", "Jumlah")">@(line.Entered is { } entered ? WorkText.Entry(entered, line.Pack, line.Pack.Factor, line.Item, Shell.Locale) : "")</td>
+                    @if (View.SeesCost)
+                    {
+                        <td data-label="@L("Price", "Harga")">@(line.Price is { } price ? WorkText.Money(price, View.Currency, Shell.Locale) : "")</td>
+                        <td data-label="@L("Subtotal", "Subtotal")">@(line is { Price: { } each, Entered: { } many } ? WorkText.Money(each * many, View.Currency, Shell.Locale) : "")</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (View.Total is { } total) { <p>@L("Total", "Total"): <strong>@WorkText.Money(total, View.Currency, Shell.Locale)</strong></p> }
+    <script src="/print.js" type="module"></script>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public OrderView View { get; set; } = null!;
+}

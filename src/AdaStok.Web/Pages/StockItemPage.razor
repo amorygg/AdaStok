@@ -20,13 +20,13 @@
     }
     @if (View.Incoming.Count > 0)
     {
-        <h2>@L("On the way, not stock yet", "Dalam perjalanan, belum jadi stok")</h2>
+        <h2>@L("Expected, not stock yet", "Ditunggu, belum jadi stok")</h2>
         <ul class="rows">
             @foreach (var due in View.Incoming)
             {
                 <li>
                     <div class="grow">
-                        <a href="/b/@Shell.TenantId/documents/@due.Id">@due.From</a>
+                        <a href="/b/@Shell.TenantId/@(due.IsOrder ? "orders" : "documents")/@due.Id">@due.From</a>
                         @if (due.Late) { <span class="state">@L("Late", "Terlambat")</span> }
                         <p class="hint">@due.Number · @L($"expected {Day(due.Due)}", $"perkiraan tiba {Day(due.Due)}")</p>
                     </div>

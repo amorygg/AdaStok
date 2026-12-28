@@ -6,6 +6,7 @@ using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Imports;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using AdaStok.Tests;
@@ -41,6 +42,8 @@ public sealed class TestDatabase : IAsyncLifetime
     public StockViews Stock => _services.GetRequiredService<StockViews>();
     public StockWork Work => _services.GetRequiredService<StockWork>();
     public Counts Counts => _services.GetRequiredService<Counts>();
+    public Orders Orders => _services.GetRequiredService<Orders>();
+    public Suppliers Suppliers => _services.GetRequiredService<Suppliers>();
     public Transfers Transfers => _services.GetRequiredService<Transfers>();
     public SetAside SetAside => _services.GetRequiredService<SetAside>();
     public Places Places => _services.GetRequiredService<Places>();

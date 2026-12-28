@@ -36,24 +36,28 @@ async function send() {
       await new Promise(resolve => setTimeout(resolve, 2000));
       continue;
     }
-    queue.shift();
+    const sent = queue.shift();
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     // Finished elsewhere, signed out or refused: show that page as it is.
     if (!page.querySelector('form[data-scan]')) { location.assign(response.url); return; }
-    show(page, response);
+    show(page, response, sent);
   }
   busy = false;
 }
 
-function show(page, response) {
+function show(page, response, sent) {
   // Whatever was typed while waiting moves to the new field.
   const typing = document.activeElement === scanForm()?.elements.Text;
   const typed = scanForm()?.elements.Text.value ?? '';
+  // The same for amounts and prices that this request did not carry. Scanning the next item must not drop them.
+  const unsaved = [...document.querySelectorAll('form[data-stay] input[id]')].filter(i => i.value !== i.defaultValue && i.value !== sent.body.get(i.name));
+  const at = unsaved.find(i => i === document.activeElement)?.id;
   document.querySelector('main').replaceWith(page.querySelector('main'));
+  for (const old of unsaved) { const field = document.getElementById(old.id); if (field) field.value = old.value; }
   if (response.redirected) history.replaceState(null, '', response.url);
   const field = scanForm().elements.Text;
   field.value = typed;
-  const next = queue.length > 0 || typed ? field : document.querySelector('main [autofocus]') ?? (typing ? field : null);
+  const next = at ? document.getElementById(at) : queue.length > 0 || typed ? field : document.querySelector('main [autofocus]') ?? (typing ? field : null);
   next?.focus();
   say();
 }

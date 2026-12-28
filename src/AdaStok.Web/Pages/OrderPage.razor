@@ -1,0 +1,239 @@
+@{
+    var drafting = View.State == OrderState.Draft && View.MayEdit;
+    var received = View.Lines.Any(l => l.Accepted + l.Checking + l.Refused + l.ClosedShort > 0);
+}
+<Frame Shell="Shell" Site="View.Site" Title="@($"{L("Order", "Pembelian")} {View.Number}")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="@(Error?.Field is not null)" />
+    @if (!drafting)
+    {
+        <section class="tray">
+            <h2>@WorkText.Order(View.State, View.Complete)</h2>
+            @switch (View.State)
+            {
+                case OrderState.Draft:
+                    <p>@L("The buyer is still working on it. Deliveries cannot be booked on it yet.", "Bagian pembelian masih mengerjakannya. Kiriman belum bisa dicatat di sini.")</p>
+                    break;
+                case OrderState.Waiting when View.MayApprove:
+                    <p>@L("Check the items and amounts. Your approval covers exactly what is shown here.", "Periksa barang dan jumlahnya. Persetujuan Anda berlaku persis untuk yang tampil di sini.")</p>
+                    <form method="post" action="@Url("approve")">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="Version" value="@View.Version" />
+                        <button class="primary">@L("Approve this order", "Setujui pembelian ini")</button>
+                    </form>
+                    break;
+                case OrderState.Waiting:
+                    <p>@(View.OwnWork ? L("You worked on this order, so someone else who can approve has to check it.", "Anda ikut mengerjakan pembelian ini, jadi orang lain yang bisa menyetujui harus memeriksanya.") : L("Someone who can approve has to check it.", "Orang yang bisa menyetujui harus memeriksanya."))</p>
+                    break;
+                case OrderState.Approved:
+                    <p>@L($"Approved by {View.ApprovedBy}. Send it to the supplier, then mark it as sent.", $"Disetujui {View.ApprovedBy}. Kirim ke pemasok, lalu tandai sudah dikirim.")</p>
+                    @if (View.MayEdit) { @Send }
+                    break;
+                case OrderState.Sent when View.Complete:
+                    <p>@L("Everything was delivered or closed.", "Semua sudah dikirim atau ditutup.")</p>
+                    break;
+                case OrderState.Sent:
+                    <p>@(View.Late ? L($"Late. It was expected on {Day(View.ExpectedOn)}. Ask the supplier for a new day.", $"Terlambat. Perkiraan tiba {Day(View.ExpectedOn)}. Tanyakan hari baru ke pemasok.") : L($"Expected on {Day(View.ExpectedOn)}.", $"Perkiraan tiba {Day(View.ExpectedOn)}."))</p>
+                    @if (View.MayReceive) { <p><a class="button primary" href="/b/@Shell.TenantId/receive?order=@View.Id">@L("Receive a delivery", "Terima kiriman")</a></p> }
+                    break;
+                default:
+                    <p>@View.Reason</p>
+                    break;
+            }
+        </section>
+    }
+    else if (View.Reason is not null)
+    {
+        <div class="problem"><strong>@L("Sent back to you", "Dikembalikan kepada Anda")</strong><p>@View.Reason</p></div>
+    }
+    <dl class="facts">
+        <div><dt>@L("Supplier", "Pemasok")</dt><dd><strong>@View.Supplier</strong>@(View.Contact is null ? "" : $", {View.Contact}")</dd></div>
+        <div><dt>@L("Deliver to", "Dikirim ke")</dt><dd>@View.Site.Name</dd></div>
+        <div><dt>@L("Expected delivery", "Perkiraan tiba")</dt><dd>@Day(View.ExpectedOn)</dd></div>
+        @if (View.Note is not null) { <div><dt>@L("Note for the supplier", "Catatan untuk pemasok")</dt><dd>@View.Note</dd></div> }
+        <div><dt>@L("Written by", "Dibuat oleh")</dt><dd>@View.CreatedBy, @At(View.CreatedAt, Shell.TimeZone)@(View.ApprovedAt is { } at ? $". {L("Approved by", "Disetujui oleh")} {View.ApprovedBy}, {At(at, Shell.TimeZone)}" : "")</dd></div>
+    </dl>
+    @if (drafting)
+    {
+        <form class="find" method="post" action="@Url("scan")" data-scan>
+            <AntiforgeryToken />
+            <div class="field">
+                <label for="find">@L("Scan a pack, or type a code or name", "Pindai kemasan, atau ketik kode atau nama")</label>
+                <input id="find" name="Text" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus="@(Line is null && Error is null)" />
+            </div>
+            <button class="secondary">@L("Add", "Tambah")</button>
+        </form>
+        <p class="note" role="status" data-waiting="@L("Saving # entries", "Menyimpan # isian")" data-offline="@L("No connection. # entries are waiting and will be sent when it returns. Keep this page open.", "Tidak ada koneksi. # isian menunggu dan akan dikirim saat koneksi kembali. Jangan tutup halaman ini.")" hidden></p>
+        @if (Scan is not null) { <Offers Shell="Shell" Scan="Scan" Action="@Url("lines")" /> }
+        @if (View.Lines.Count == 0)
+        {
+            <p>@L("Nothing on the order yet.", "Pembelian masih kosong.")</p>
+        }
+        else
+        {
+            <form method="post" action="@Url("save")" data-stay>
+                <AntiforgeryToken />
+                <button class="unseen" tabindex="-1" aria-hidden="true">@L("Save", "Simpan")</button>
+                <input type="hidden" name="Version" value="@View.Version" />
+                <ul class="rows lines">
+                    @foreach (var line in View.Lines)
+                    {
+                        <li>
+                            <div class="grow">
+                                <strong>@ItemLine.Name(line.Item)</strong>
+                                <p class="hint">@line.Item.Code · @ItemLine.Contents(line.Pack, line.Item, Shell.Locale)</p>
+                                @if (line.Accepted + line.Checking > 0) { <p class="hint">@L($"{Quantity(line.Accepted + line.Checking, line.Item.BaseUnit, Shell.Locale)} already delivered", $"{Quantity(line.Accepted + line.Checking, line.Item.BaseUnit, Shell.Locale)} sudah dikirim")</p> }
+                            </div>
+                            <div class="amount">
+                                <label for="q-@line.Id">@(line.Pack.IsBase ? L($"How many {Unit(line.Item.BaseUnit)}?", $"Berapa {Unit(line.Item.BaseUnit)}?") : L($"How many {line.Pack.Label}?", $"Berapa {line.Pack.Label}?"))<span class="unseen"> @line.Item.Code</span></label>
+                                <input id="q-@line.Id" name="q-@line.Id" type="text" inputmode="@(line.Pack.EntryScale == 0 ? "numeric" : "decimal")" value="@(Typed?.GetValueOrDefault($"q-{line.Id}") ?? (line.Entered is { } n ? Numbers.Format(n, Shell.Locale) : null))" autocomplete="off" autofocus="@(Line == line.Id)" aria-invalid="@(Error?.Field == $"q-{line.Id}" ? "true" : null)" aria-describedby="@(Error?.Field == $"q-{line.Id}" ? "problem" : null)" />
+                            </div>
+                            @if (View.SeesCost)
+                            {
+                                <div class="amount">
+                                    <label for="p-@line.Id">@L($"Price per {ItemLine.PackName(line.Pack)} ({View.Currency})", $"Harga per {ItemLine.PackName(line.Pack)} ({View.Currency})")<span class="unseen"> @line.Item.Code</span></label>
+                                    <input id="p-@line.Id" name="p-@line.Id" type="text" inputmode="decimal" value="@(Typed?.GetValueOrDefault($"p-{line.Id}") ?? (line.Price is { } p ? Numbers.Format(p, Shell.Locale) : null))" autocomplete="off" aria-invalid="@(Error?.Field == $"p-{line.Id}" ? "true" : null)" aria-describedby="@(Error?.Field == $"p-{line.Id}" ? "problem" : null)" />
+                                </div>
+                            }
+                            <button class="quiet" name="Act" value="remove/@line.Id">@L("Remove", "Hapus")<span class="unseen"> @line.Item.Code</span></button>
+                        </li>
+                    }
+                </ul>
+                @if (View.Total is { } total) { <p>@L("Total", "Total"): <strong>@WorkText.Money(total, View.Currency, Shell.Locale)</strong></p> }
+                <div class="actions">
+                    <button class="secondary">@L("Save the draft", "Simpan draf")</button>
+                    @if (View.NeedsApproval) { <button class="primary" name="Next" value="submit">@L("Ask for approval", "Minta persetujuan")</button> }
+                    else { <button class="primary" name="Next" value="send">@L("Mark as sent to the supplier", "Tandai sudah dikirim ke pemasok")</button> }
+                </div>
+            </form>
+        }
+        <script src="/scan.js" type="module"></script>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Ordered", "Dipesan")</th>
+                    @if (View.SeesCost) { <th scope="col">@L("Price", "Harga")</th> }
+                    @if (received) { <th scope="col">@L("Accepted", "Diterima")</th><th scope="col">@L("Other", "Lainnya")</th> }
+                    @if (View.State == OrderState.Sent) { <th scope="col">@L("Still due", "Masih ditunggu")</th> }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in View.Lines)
+                {
+                    <tr>
+                        <th scope="row"><a href="/b/@Shell.TenantId/stock/@line.Item.Id?site=@View.Site.Id">@ItemLine.Name(line.Item)</a> <span class="hint">@line.Item.Code</span></th>
+                        <td data-label="@L("Ordered", "Dipesan")">@(line.Entered is { } entered ? WorkText.Entry(entered, line.Pack, line.Pack.Factor, line.Item, Shell.Locale) : "")</td>
+                        @if (View.SeesCost) { <td data-label="@L("Price", "Harga")">@(line.Price is { } price ? L($"{WorkText.Money(price, View.Currency, Shell.Locale)} per {ItemLine.PackName(line.Pack)}", $"{WorkText.Money(price, View.Currency, Shell.Locale)} per {ItemLine.PackName(line.Pack)}") : L("Not set", "Belum diisi"))</td> }
+                        @if (received)
+                        {
+                            <td data-label="@L("Accepted", "Diterima")">@Quantity(line.Accepted, line.Item.BaseUnit, Shell.Locale)</td>
+                            <td data-label="@L("Other", "Lainnya")">@Other(line)</td>
+                        }
+                        @if (View.State == OrderState.Sent) { <td data-label="@L("Still due", "Masih ditunggu")"><strong>@Quantity(line.Due, line.Item.BaseUnit, Shell.Locale)</strong></td> }
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (View.Total is { } total) { <p>@L("Total", "Total"): <strong>@WorkText.Money(total, View.Currency, Shell.Locale)</strong></p> }
+    }
+    @if (View.Lines.Count > 0) { <p><a href="@Url("paper")">@L("Print or save for the supplier", "Cetak atau simpan untuk pemasok")</a></p> }
+    @if (View.Deliveries.Count > 0)
+    {
+        <h2>@L("Deliveries", "Kiriman")</h2>
+        <Related Shell="Shell" Events="View.Deliveries" />
+    }
+    @if (View.State == OrderState.Waiting && View.MayApprove)
+    {
+        <details class="more" open="@(Error?.Field == "RejectReason")">
+            <summary>@L("Send it back to the buyer", "Kembalikan ke bagian pembelian")</summary>
+            <form method="post" action="@Url("reject")">
+                <AntiforgeryToken />
+                <Field Name="RejectReason" Label="@L("What should change?", "Apa yang perlu diubah?")" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Send back", "Kembalikan")</button>
+            </form>
+        </details>
+    }
+    @if (View.MayEdit && View.State == OrderState.Sent && !View.Complete)
+    {
+        <details class="more" open="@(Error?.Field is "Short" or "ShortReason")">
+            <summary>@L("Some of it will not come", "Sebagian tidak akan datang")</summary>
+            <form method="post" action="@Url("close-short")">
+                <AntiforgeryToken />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <p>@L("AdaStok stops waiting for these pieces. Do not use it for goods the supplier will still replace.", "AdaStok berhenti menunggu barang ini. Jangan gunakan untuk barang yang masih akan diganti pemasok.")</p>
+                <div class="field">
+                    <label for="Line">@L("Which item?", "Barang yang mana?")</label>
+                    <select id="Line" name="Line">@foreach (var line in View.Lines.Where(l => l.Due > 0)) { <option value="@line.Id">@ItemLine.Name(line.Item), @L($"{Quantity(line.Due, line.Item.BaseUnit, Shell.Locale)} due", $"{Quantity(line.Due, line.Item.BaseUnit, Shell.Locale)} ditunggu")</option> }</select>
+                </div>
+                <Field Name="Short" Label="@L("How many units will not come?", "Berapa satuan yang tidak datang?")" Error="Error" inputmode="decimal" autocomplete="off" required />
+                <Field Name="ShortReason" Label="@L("Why?", "Mengapa?")" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Stop waiting for them", "Berhenti menunggu")</button>
+            </form>
+        </details>
+    }
+    @if (View.MayEdit && View.State != OrderState.Cancelled && !View.Complete)
+    {
+        <details class="more" open="@(Error?.Field == "ExpectedOn")">
+            <summary>@L("Change the expected day", "Ubah perkiraan tiba")</summary>
+            <form method="post" action="@Url("reschedule")">
+                <AntiforgeryToken />
+                <Field Name="ExpectedOn" Label="@L("New expected delivery", "Perkiraan tiba yang baru")" Type="date" Value="@View.ExpectedOn.ToString("yyyy-MM-dd")" min="@View.Today.ToString("yyyy-MM-dd")" Error="Error" required />
+                <button class="secondary">@L("Save the new day", "Simpan hari baru")</button>
+            </form>
+        </details>
+    }
+    @if (View.MayEdit && !drafting && View.State != OrderState.Cancelled)
+    {
+        <details class="more">
+            <summary>@L("Change items or amounts", "Ubah barang atau jumlah")</summary>
+            <form method="post" action="@Url("revise")">
+                <AntiforgeryToken />
+                <p>@(View.NeedsApproval ? L("The order opens again and needs a new approval. Until it is sent again, no delivery can be booked on it.", "Pembelian dibuka lagi dan perlu persetujuan baru. Sampai dikirim lagi, kiriman tidak bisa dicatat di sini.") : L("The order opens again. Until you mark it as sent, no delivery can be booked on it.", "Pembelian dibuka lagi. Sampai ditandai terkirim, kiriman tidak bisa dicatat di sini."))</p>
+                <button class="secondary">@L("Open for changes", "Buka untuk diubah")</button>
+            </form>
+        </details>
+    }
+    @if (View.MayEdit && View.State != OrderState.Cancelled && !received)
+    {
+        <details class="more" open="@(Error?.Field == "OrderReason" || Error?.Code == "order_has_deliveries")">
+            <summary>@L("Cancel this order", "Batalkan pembelian ini")</summary>
+            <form method="post" action="@Url("cancel")">
+                <AntiforgeryToken />
+                <Field Name="OrderReason" Label="@L("Why?", "Mengapa?")" Error="Error" maxlength="300" required />
+                <button class="danger">@L("Cancel this order", "Batalkan pembelian ini")</button>
+            </form>
+        </details>
+    }
+    <p><a href="/b/@Shell.TenantId/orders">@L("All orders", "Semua pembelian")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public OrderView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Guid? Line { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public ScanResult? Scan { get; set; }
+    [Parameter] public IReadOnlyDictionary<string, string>? Typed { get; set; }
+
+    private string Url(string path) => $"/b/{Shell.TenantId}/orders/{View.Id}/{path}";
+
+    private string Other(OrderLineView line)
+    {
+        var parts = new List<string>();
+        if (line.Checking > 0) parts.Add(L($"{Numbers.Format(line.Checking, Shell.Locale)} being checked", $"{Numbers.Format(line.Checking, Shell.Locale)} diperiksa"));
+        if (line.Refused > 0) parts.Add(L($"{Numbers.Format(line.Refused, Shell.Locale)} refused", $"{Numbers.Format(line.Refused, Shell.Locale)} ditolak"));
+        if (line.ClosedShort > 0) parts.Add(L($"{Numbers.Format(line.ClosedShort, Shell.Locale)} will not come", $"{Numbers.Format(line.ClosedShort, Shell.Locale)} tidak datang"));
+        return parts.Count > 0 ? string.Join(", ", parts) : "0";
+    }
+
+    private RenderFragment Send =>
+        @<form method="post" action="@Url("send")">
+            <AntiforgeryToken />
+            <input type="hidden" name="Version" value="@View.Version" />
+            <button class="primary">@L("Mark as sent to the supplier", "Tandai sudah dikirim ke pemasok")</button>
+        </form>;
+}

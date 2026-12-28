@@ -29,6 +29,7 @@ internal static class Ledger
 
     /// <summary>Numbers come from a counter row, so two people never get the same one and a discarded number is not reused.</summary>
     public static Task<string> NextNumberAsync(TenantScope scope, DocumentKind kind, CancellationToken cancel) => NextNumberAsync(scope, Prefixes[kind], cancel);
+    public static Task<string> NextOrderNumberAsync(TenantScope scope, CancellationToken cancel) => NextNumberAsync(scope, "PO", cancel);
     public static Task<string> NextCountNumberAsync(TenantScope scope, CancellationToken cancel) => NextNumberAsync(scope, "CNT", cancel);
 
     private static async Task<string> NextNumberAsync(TenantScope scope, string prefix, CancellationToken cancel)

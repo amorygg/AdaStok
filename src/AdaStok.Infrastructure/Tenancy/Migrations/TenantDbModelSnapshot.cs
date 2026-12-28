@@ -492,6 +492,174 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AdaStok.Infrastructure.Purchasing.PurchaseLine", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("ClosedShort")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("closed_short");
+
+                    b.Property<decimal?>("Entered")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("entered");
+
+                    b.Property<decimal>("Factor")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("factor");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("PackId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pack_id");
+
+                    b.Property<decimal?>("Price")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("price");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("quantity");
+
+                    b.Property<bool>("Removed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("removed");
+
+                    b.Property<Guid>("SkuId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sku_id");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "OrderId", "LineNo")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "OrderId", "SkuId")
+                        .IsUnique()
+                        .HasDatabaseName("one_order_line_per_item")
+                        .HasFilter("NOT removed");
+
+                    b.HasIndex("TenantId", "SkuId", "PackId");
+
+                    b.ToTable("purchase_lines", "adastok", t =>
+                        {
+                            t.HasCheckConstraint("closed_short_range", "closed_short >= 0 AND closed_short <= coalesce(quantity, 0)");
+
+                            t.HasCheckConstraint("price_range", "price >= 0");
+
+                            t.HasCheckConstraint("quantity_exact", "(entered IS NULL) = (quantity IS NULL) AND (entered IS NULL OR entered >= 0 AND quantity = entered * factor)");
+                        });
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Purchasing.PurchaseOrder", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_id");
+
+                    b.PrimitiveCollection<Guid[]>("Editors")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("editors");
+
+                    b.Property<DateOnly>("ExpectedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("expected_on");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "ApprovedById");
+
+                    b.HasIndex("TenantId", "CreatedById");
+
+                    b.HasIndex("TenantId", "Number")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "SiteId");
+
+                    b.HasIndex("TenantId", "SupplierId");
+
+                    b.HasIndex("TenantId", "State", "ExpectedOn");
+
+                    b.ToTable("purchase_orders", "adastok");
+                });
+
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Balance", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -745,6 +913,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("date")
                         .HasColumnName("occurred_on");
 
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
                     b.Property<Guid?>("ParentId")
                         .HasColumnType("uuid")
                         .HasColumnName("parent_id");
@@ -821,6 +993,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "OrderId");
+
                     b.HasIndex("TenantId", "ParentId");
 
                     b.HasIndex("TenantId", "PlaceId");
@@ -890,6 +1064,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("location_id");
 
+                    b.Property<Guid?>("OrderLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_line_id");
+
                     b.Property<Guid>("PackId")
                         .HasColumnType("uuid")
                         .HasColumnName("pack_id");
@@ -920,6 +1098,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasIndex("TenantId", "HoldId");
 
                     b.HasIndex("TenantId", "LocationId");
+
+                    b.HasIndex("TenantId", "OrderLineId");
 
                     b.HasIndex("TenantId", "SourceLineId");
 
@@ -1341,6 +1521,15 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Contact")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("contact");
+
+                    b.Property<int?>("LeadDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("lead_days");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1358,7 +1547,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.HasIndex("TenantId", "NameKey")
                         .IsUnique();
 
-                    b.ToTable("suppliers", "adastok");
+                    b.ToTable("suppliers", "adastok", t =>
+                        {
+                            t.HasCheckConstraint("lead_days_range", "lead_days BETWEEN 0 AND 365");
+                        });
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Tenancy.Assignment", b =>
@@ -1899,6 +2091,80 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.Navigation("Job");
                 });
 
+            modelBuilder.Entity("AdaStok.Infrastructure.Purchasing.PurchaseLine", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Purchasing.PurchaseOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Catalog.Sku", "Sku")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SkuId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Catalog.Pack", "Pack")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SkuId", "PackId")
+                        .HasPrincipalKey("TenantId", "SkuId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Pack");
+
+                    b.Navigation("Sku");
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Purchasing.PurchaseOrder", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "ApprovedBy")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ApprovedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Site", "Site")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ApprovedBy");
+
+                    b.Navigation("CreatedBy");
+
+                    b.Navigation("Site");
+
+                    b.Navigation("Supplier");
+                });
+
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Balance", b =>
                 {
                     b.HasOne("AdaStok.Infrastructure.Stock.Location", "Location")
@@ -2008,6 +2274,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasForeignKey("TenantId", "ImportJobId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("AdaStok.Infrastructure.Purchasing.PurchaseOrder", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "OrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AdaStok.Infrastructure.Stock.Document", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "ParentId")
@@ -2079,6 +2350,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasForeignKey("TenantId", "LocationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Purchasing.PurchaseLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "OrderLineId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AdaStok.Infrastructure.Catalog.Sku", "Sku")
                         .WithMany()

@@ -22,7 +22,7 @@
                 @Said
                 @if (Done == "added_one" && Current is not null)
                 {
-                    <form method="post" action="@Url($"lines/{Current.Id}/undo")"><AntiforgeryToken /><button class="secondary">@L("Undo this scan", "Batalkan pindaian ini")</button></form>
+                    <form method="post" action="@Url($"lines/{Current.Id}/undo")" data-stay><AntiforgeryToken /><button class="secondary">@L("Undo this scan", "Batalkan pindaian ini")</button></form>
                 }
             </div>
         }
@@ -38,28 +38,7 @@
         <p class="note" role="status" data-waiting="@L("Saving # entries", "Menyimpan # isian")" data-offline="@L("No connection. # entries are waiting and will be sent when it returns. Keep this page open.", "Tidak ada koneksi. # isian menunggu dan akan dikirim saat koneksi kembali. Jangan tutup halaman ini.")" hidden></p>
         @if (Scan is not null)
         {
-            var offers = Scan.Choices.Count > 0 ? Scan.Choices : Scan.Similar;
-            <section class="tray" role="status">
-                <h2>@(Scan.Choices.Count > 0 ? L("Which pack is it?", "Kemasan yang mana?") : offers.Count > 0 ? L($"No exact match for {Scan.Text}", $"Tidak ada yang persis {Scan.Text}") : L($"No item uses {Scan.Text}", $"Tidak ada barang dengan {Scan.Text}"))</h2>
-                @if (offers.Count > 0)
-                {
-                    <p>@(Scan.Choices.Count > 0 ? L("Look at the pack and choose what it says.", "Lihat kemasannya dan pilih sesuai tulisannya.") : L("Choose one of these, or scan again.", "Pilih salah satu, atau pindai lagi."))</p>
-                    <form method="post" action="@Url("lines")">
-                        <AntiforgeryToken />
-                        <input type="hidden" name="Condition" value="@Scan.Condition" />
-                        <div class="offers">
-                            @foreach (var match in offers)
-                            {
-                                <button class="bin" name="Pack" value="@match.Pack.Id"><strong>@ItemLine.Contents(match.Pack, match.Item, Shell.Locale)</strong><span>@match.Item.Code · @ItemLine.Name(match.Item)@(match.Pack.RetiredAt is null ? "" : $" · {L("earlier size", "isi lama")}")</span></button>
-                            }
-                        </div>
-                    </form>
-                }
-                else
-                {
-                    <p>@L("Nothing was added. Check the code, or ask an owner to add the item.", "Tidak ada yang ditambahkan. Periksa kodenya, atau minta pemilik menambahkan barangnya.")</p>
-                }
-            </section>
+            <Offers Shell="Shell" Scan="Scan" Action="@Url("lines")" />
         }
         @if (View.Lines.Count == 0)
         {
@@ -108,7 +87,7 @@
                 </div>
             </form>
         }
-        <form method="post" action="@Url("mode")">
+        <form method="post" action="@Url("mode")" data-stay>
             <AntiforgeryToken />
             @if (View.ScanAddsOne)
             {

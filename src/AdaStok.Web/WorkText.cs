@@ -1,5 +1,6 @@
 using AdaStok.Core;
 using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Stock;
 using AdaStok.Web.Pages;
 using static AdaStok.Web.Lang;
@@ -84,6 +85,8 @@ internal static class WorkText
         var left = Quantity(line.Left!.Value, line.Item.BaseUnit, locale);
         return view.Kind switch
         {
+            DocumentKind.Receipt when line.Left == 0 => L("Not expected on this order. Ask the buyer to change the order, or remove the line.", "Tidak ditunggu pada pembelian ini. Minta bagian pembelian mengubahnya, atau hapus barisnya."),
+            DocumentKind.Receipt => L($"{left} still due on the order", $"{left} masih ditunggu"),
             DocumentKind.Arrival => L($"{left} still on the way", $"{left} masih di perjalanan"),
             DocumentKind.Move => L($"{left} of this delivery can be set aside", $"{left} dari kiriman ini bisa disisihkan"),
             _ => L($"{left} left on the reservation", $"sisa pesanan {left}"),
@@ -106,6 +109,17 @@ internal static class WorkText
         (DocumentKind.Unhold, Reservations.Expired) => L("The last day passed", "Hari terakhirnya lewat"),
         _ => reason,
     };
+
+    public static string Order(OrderState state, bool complete) => state switch
+    {
+        OrderState.Draft => L("Draft", "Draf"),
+        OrderState.Waiting => L("Waiting for approval", "Menunggu persetujuan"),
+        OrderState.Approved => L("Approved, not sent yet", "Disetujui, belum dikirim"),
+        OrderState.Cancelled => L("Cancelled", "Dibatalkan"),
+        _ => complete ? L("Complete", "Lengkap") : L("Waiting for delivery", "Menunggu kiriman"),
+    };
+
+    public static string Money(decimal amount, string currency, string locale) => $"{currency} {Numbers.Format(amount, locale)}";
 
     public static string Entry(decimal entered, PackView pack, decimal factor, ItemRow item, string locale) => pack.IsBase ? Quantity(entered, item.BaseUnit, locale)
         : $"{Numbers.Format(entered, locale)} {pack.Label} × {Numbers.Format(factor, locale)}";

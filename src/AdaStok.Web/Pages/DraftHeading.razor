@@ -1,7 +1,7 @@
 <dl class="facts">
     @if (View.Kind == DocumentKind.Receipt)
     {
-        <div><dt>@L("From", "Dari")</dt><dd><strong>@View.Supplier</strong>, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")</dd></div>
+        <div><dt>@L("From", "Dari")</dt><dd><strong>@View.Supplier</strong>, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")@if (View.Order is { } order) { <text>, @L("on", "untuk")</text> <a href="/b/@Shell.TenantId/orders/@order.Id">@L("order", "pembelian") @order.Number</a> }</dd></div>
     }
     else if (View.Kind == DocumentKind.Hold || View.Party is not null)
     {

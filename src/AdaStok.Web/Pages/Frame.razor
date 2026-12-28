@@ -61,7 +61,7 @@
     {
         yield return ("today", L("Today", "Hari ini"));
         if (Shell.Permissions.Contains(Permissions.ReadStock)) yield return ("stock", L("Stock", "Stok"));
-        if (Shell.Permissions.Contains(Permissions.Receive) && Shell.Modules.Contains(Modules.DirectReceipt)) yield return ("receive", L("Receive", "Terima"));
+        if (Shell.Permissions.Contains(Permissions.Receive) && (Shell.Modules.Contains(Modules.DirectReceipt) || Shell.Modules.Contains(Modules.Purchasing))) yield return ("receive", L("Receive", "Terima"));
         if (Shell.Permissions.Contains(Permissions.Issue) && Shell.Modules.Contains(Modules.DirectIssue)) yield return ("issue", L("Issue", "Keluar"));
     }
 
@@ -70,12 +70,14 @@
         if (shell.Permissions.Contains(Permissions.Reserve) && shell.Modules.Contains(Modules.Reservations)) yield return ("reservations", L("Reserve", "Pesanan"));
         if (shell.Permissions.Contains(Permissions.Move) && (shell.ManyPlaces || shell.Modules.Contains(Modules.Transfers))) yield return ("moves", L("Move", "Pindah"));
         if (shell.Permissions.Contains(Permissions.Move) || shell.Permissions.Contains(Permissions.ApproveAdjustment)) yield return ("set-aside", L("Set aside", "Disisihkan"));
+        if (shell.Modules.Contains(Modules.Purchasing) && (shell.Permissions.Contains(Permissions.ManagePurchasing) || shell.Permissions.Contains(Permissions.ApproveAdjustment))) yield return ("orders", L("Orders", "Pembelian"));
         if (shell.Modules.Contains(Modules.Counts) && (shell.Permissions.Contains(Permissions.SubmitCount) || shell.Permissions.Contains(Permissions.ApproveAdjustment))) yield return ("counts", L("Count", "Hitung"));
         if (shell.Permissions.Contains(Permissions.ReadStock) && shell.Modules.Contains(Modules.Catalog)) yield return ("catalog", L("Items", "Barang"));
     }
 
     internal static IEnumerable<(string Path, string Label)> Management(Shell shell)
     {
+        if (shell.Permissions.Contains(Permissions.ManagePurchasing)) yield return ("suppliers", L("Suppliers", "Pemasok"));
         if (shell.Permissions.Contains(Permissions.ManageMembers)) yield return ("people", L("People", "Orang"));
         if (shell.Permissions.Contains(Permissions.ManageSites)) yield return ("sites", L("Sites", "Lokasi"));
         if (shell.Permissions.Contains(Permissions.PublishSettings)) yield return ("settings", L("Settings", "Aturan"));

@@ -1,0 +1,49 @@
+<Frame Shell="Shell" Title="@L("Suppliers", "Pemasok")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="false" />
+    @if (View.Count == 0)
+    {
+        <p>@L("No suppliers yet. Add one here, or type a name while you receive a delivery.", "Belum ada pemasok. Tambah di sini, atau ketik namanya saat menerima kiriman.")</p>
+    }
+    <ul class="rows">
+        @foreach (var supplier in View)
+        {
+            <li>
+                <div class="grow">
+                    <strong>@supplier.Name</strong>
+                    <p class="hint">@(supplier.Contact ?? L("No contact details", "Belum ada kontak")) · @(supplier.LeadDays is { } days ? L($"delivers in about {days} days", $"tiba sekitar {days} hari") : L("delivery time not set", "lama kirim belum diisi"))</p>
+                </div>
+                <details open="@(At == supplier.Id)">
+                    <summary>@L("Change", "Ubah")<span class="unseen"> @supplier.Name</span></summary>
+                    @Form(supplier.Id, supplier.Name, supplier.Contact, supplier.LeadDays?.ToString(), L("Save", "Simpan"))
+                </details>
+            </li>
+        }
+    </ul>
+    <h2>@L("Add a supplier", "Tambah pemasok")</h2>
+    @Form(null, null, null, null, L("Add supplier", "Tambah pemasok"))
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public IReadOnlyList<SupplierView> View { get; set; } = [];
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public Guid? At { get; set; }
+    [Parameter] public (string? Name, string? Contact, string? Days) Typed { get; set; }
+
+    private RenderFragment Form(Guid? id, string? name, string? contact, string? days, string label)
+    {
+        var again = Error is not null && At == id;
+        if (again) (name, contact, days) = Typed;
+        var problem = again ? Error : null;
+        return @<form method="post" action="/b/@Shell.TenantId/suppliers">
+            <AntiforgeryToken />
+            <input type="hidden" name="Id" value="@id" />
+            <Field Name="SupplierName" Id="@($"name-{id}")" Label="@L("Name", "Nama")" Value="@name" Error="problem" maxlength="100" required />
+            <Field Name="Contact" Id="@($"contact-{id}")" Label="@L("Phone, email or person", "Telepon, email, atau nama orang")" Value="@contact" Error="problem" maxlength="200" />
+            <Field Name="LeadDays" Id="@($"days-{id}")" Label="@L("Days from order to delivery", "Lama dari pesan sampai tiba (hari)")" Value="@days" Error="problem" inputmode="numeric" maxlength="3" />
+            <button class="@(id is null ? "primary" : "secondary")">@label</button>
+        </form>;
+    }
+}

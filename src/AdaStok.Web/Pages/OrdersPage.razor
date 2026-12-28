@@ -1,0 +1,53 @@
+<Frame Shell="Shell" Title="@L("Purchase orders", "Pembelian")">
+    <Problem Error="Error" Title="@L("Not started", "Belum dimulai")" />
+    @if (View.Open.Count > 0)
+    {
+        <h2>@L("Open", "Berjalan")</h2>
+        @Rows(View.Open)
+    }
+    else if (!View.MayBuy)
+    {
+        <p>@L("There are no open orders at your sites.", "Tidak ada pembelian berjalan di lokasi Anda.")</p>
+    }
+    @if (View.MayBuy)
+    {
+        <h2>@L("New order", "Pembelian baru")</h2>
+        <form method="post" action="/b/@Shell.TenantId/orders">
+            <AntiforgeryToken />
+            <Field Name="Supplier" Label="@L("Supplier", "Pemasok")" Value="@Typed?.Supplier" Error="Error" maxlength="100" list="suppliers" autocomplete="off" required />
+            <datalist id="suppliers">@foreach (var name in View.Suppliers) { <option value="@name"></option> }</datalist>
+            <PlaceField Sites="View.Sites" Places="[]" Chosen="@PlaceField.Value(Typed?.SiteId, null)" Label="@L("Deliver to", "Dikirim ke")" />
+            <Field Name="ExpectedOn" Label="@L("Expected delivery", "Perkiraan tiba")" Type="date" Value="@((Typed?.ExpectedOn ?? View.Today.AddDays(3)).ToString("yyyy-MM-dd"))" min="@View.Today.ToString("yyyy-MM-dd")" Error="Error" required />
+            <Field Name="Note" Label="@L("Note for the supplier, optional", "Catatan untuk pemasok, tidak wajib")" Value="@Typed?.Note" Error="Error" maxlength="300" />
+            <button class="primary">@L("Choose the goods", "Pilih barang")</button>
+        </form>
+        <p><a href="/b/@Shell.TenantId/suppliers">@L("Suppliers and their contact details", "Pemasok dan kontaknya")</a></p>
+    }
+    @if (View.Closed.Count > 0)
+    {
+        <h2>@L("Finished", "Selesai")</h2>
+        @Rows(View.Closed)
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public OrderList View { get; set; } = null!;
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public StartOrder? Typed { get; set; }
+
+    private RenderFragment Rows(IReadOnlyList<OrderRow> rows) =>
+        @<ul class="rows">
+            @foreach (var order in rows)
+            {
+                <li>
+                    <span class="bin code">@order.Site.Code</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/orders/@order.Id">@order.Supplier</a>
+                        <p class="hint">@order.Number · @L($"{order.Items} items", $"{order.Items} barang") · @L($"expected {Day(order.ExpectedOn)}", $"perkiraan tiba {Day(order.ExpectedOn)}")</p>
+                    </div>
+                    <span class="state">@(order.Late ? L("Late", "Terlambat") : order is { Started: true, Complete: false, State: OrderState.Sent } ? L("Partly received", "Diterima sebagian") : WorkText.Order(order.State, order.Complete))</span>
+                </li>
+            }
+        </ul>;
+}

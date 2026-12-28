@@ -1,18 +1,23 @@
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Catalog;
+using AdaStok.Core.Settings;
 using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace AdaStok.Infrastructure.Stock;
 
 public sealed record StartWork(DocumentKind Kind, Guid SiteId, DateOnly? OccurredOn, string? Supplier = null, string? SlipNo = null, bool WithoutSlip = false, string? Reason = null, string? Note = null,
-    string? Party = null, DateOnly? DueOn = null, Guid? PlaceId = null, Guid? ToPlaceId = null, bool Aside = false, Guid? ToSiteId = null);
+    string? Party = null, DateOnly? DueOn = null, Guid? PlaceId = null, Guid? ToPlaceId = null, bool Aside = false, Guid? ToSiteId = null, Guid? OrderId = null);
 public sealed record Started(Guid DocumentId, DocumentState State, bool SeenBefore);
 
 public sealed record WorkRow(Guid Id, DocumentKind Kind, string Number, DocumentState State, string SiteCode, string? Supplier, string? SlipNo, string? Reason, string? Party, string AssignedTo, bool Mine, DateTimeOffset CreatedAt, bool Cancelled, PlaceView? From, PlaceView? To, SiteView? ToSite);
-public sealed record WorkList(DocumentKind Kind, IReadOnlyList<SiteView> Sites, IReadOnlyList<PlaceView> Places, IReadOnlyList<WorkRow> Drafts, IReadOnlyList<WorkRow> Recent, IReadOnlyList<string> Suppliers, DateOnly Today);
+/// <summary>An order that a delivery can be booked on.</summary>
+public sealed record OrderChoice(Guid Id, string Number, string Supplier, SiteView Site, DateOnly Due);
+
+public sealed record WorkList(DocumentKind Kind, IReadOnlyList<SiteView> Sites, IReadOnlyList<PlaceView> Places, IReadOnlyList<WorkRow> Drafts, IReadOnlyList<WorkRow> Recent, IReadOnlyList<string> Suppliers, IReadOnlyList<OrderChoice> Orders, bool MayBuyDirect, DateOnly Today);
 
 /// <summary>What is on the shelf, how much of it is promised to customers, and what was set aside and cannot be sold.</summary>
 public readonly record struct Figures(decimal OnHand, decimal Reserved, decimal SetAside = 0)
@@ -25,9 +30,9 @@ public readonly record struct Figures(decimal OnHand, decimal Reserved, decimal 
 /// item without being shown the expected amount.
 /// Left is the most this line may hold when it continues another document, such as a reservation.
 /// </summary>
-public sealed record DraftLine(Guid Id, int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal? Quantity, Condition Condition, PlaceView? At, Figures? Before, Figures? After, decimal? Left);
+public sealed record DraftLine(Guid Id, int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal? Quantity, Condition Condition, PlaceView? At, Figures? Before, Figures? After, decimal? Left, Guid? HoldId = null, Guid? SourceLineId = null);
 public sealed record DraftView(Guid Id, DocumentKind Kind, string Number, SiteView Site, PlaceView Place, PlaceView? To, SiteView? ToSite, bool ManyPlaces, string AssignedTo, bool Mine, int Version, DateOnly OccurredOn, string? Supplier, string? SlipNo, string? Reason, string? Note,
-    string? Party, DateOnly? DueOn, DocumentLink? Parent, bool ScanAddsOne, IReadOnlyList<DraftLine> Lines, IReadOnlyList<DocumentLink> LooksLike, DocumentLink? Replaces, bool NotEnough, bool TooMuch, bool BlankIsLater);
+    string? Party, DateOnly? DueOn, DocumentLink? Parent, (Guid Id, string Number)? Order, bool ScanAddsOne, IReadOnlyList<DraftLine> Lines, IReadOnlyList<DocumentLink> LooksLike, DocumentLink? Replaces, bool NotEnough, bool TooMuch, bool BlankIsLater);
 
 public enum ScanOutcome { Added, AlreadyThere, AddedOne, Repeated, Choose, Unknown }
 public sealed record ScanResult(ScanOutcome Outcome, Guid? LineId, string Text, IReadOnlyList<Match> Choices, IReadOnlyList<Match> Similar, Condition Condition = Condition.Good);
@@ -44,11 +49,17 @@ public sealed partial class StockWork(TenantGate gate)
     private static readonly TimeSpan LooksLikeWindow = TimeSpan.FromDays(3);
     private const int MostLines = 200;
 
-    private static Needs NeedsFor(DocumentKind kind, Guid? site = null) => new(WorkRules.Permission(kind), site is null ? Reach.AnySite : Reach.Site, site, Module: WorkRules.Module(kind));
+    private static Needs NeedsFor(DocumentKind kind, Guid? site = null) => new(WorkRules.Permission(kind), site is null ? Reach.AnySite : Reach.Site, site, Module: kind == DocumentKind.Receipt ? null : WorkRules.Module(kind));
+
+    /// <summary>A delivery needs one of two features: buying on orders, or receiving without one.</summary>
+    private static Error? ModuleOff(TenantScope scope, DocumentKind kind, bool onOrder) =>
+        WorkRules.Module(kind, onOrder) is not { } module || scope.Settings.Modules.Contains(module) ? null : new Error(ErrorKind.Forbidden, "module_off", module);
 
     public Task<Visit<WorkList>> ListAsync(Caller caller, Guid tenantId, DocumentKind kind, CancellationToken cancel = default, params DocumentKind[] also) =>
         gate.RunAsync<WorkList>(caller, tenantId, NeedsFor(kind), async scope =>
         {
+            var (direct, orders) = (scope.Settings.Modules.Contains(Modules.DirectReceipt), scope.Settings.Modules.Contains(Modules.Purchasing));
+            if (kind == DocumentKind.Receipt && !direct && !orders) return new Error(ErrorKind.Forbidden, "module_off", Modules.DirectReceipt);
             var sites = await StockViews.SitesAsync(scope, WorkRules.Permission(kind), cancel);
             var ids = sites.Select(s => s.Id).ToList();
             DocumentKind[] kinds = [kind, .. also];
@@ -58,7 +69,8 @@ public sealed partial class StockWork(TenantGate gate)
                     scope.Db.Locations.Where(l => l.Id == d.PlaceId).Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).FirstOrDefault(), scope.Db.Locations.Where(l => l.Id == d.ToPlaceId).Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).FirstOrDefault(),
                     d.ToSite == null ? null : new SiteView(d.ToSite.Id, d.ToSite.Code, d.ToSite.Name, d.ToSite.Active))).ToListAsync(cancel);
             var suppliers = kind == DocumentKind.Receipt ? await scope.Db.Suppliers.AsNoTracking().OrderBy(s => s.NameKey).Select(s => s.Name).Take(200).ToListAsync(cancel) : [];
-            return new WorkList(kind, sites, await Places.OfAsync(scope.Db, ids, cancel), await Rows(DocumentState.Draft, 50), await Rows(DocumentState.Posted, 15), suppliers, Ledger.Today(scope));
+            return new WorkList(kind, sites, await Places.OfAsync(scope.Db, ids, cancel), await Rows(DocumentState.Draft, 50), await Rows(DocumentState.Posted, 15), suppliers,
+                kind == DocumentKind.Receipt && orders ? [.. (await Orders.OpenAsync(scope, null, cancel)).Where(o => ids.Contains(o.Site.Id)).Select(o => new OrderChoice(o.Id, o.Number, o.Supplier, o.Site, o.Due))] : [], direct, Ledger.Today(scope));
         }, cancel);
 
     /// <summary>Opens a draft. A slip that was already entered for this supplier leads to that delivery instead of a second one.</summary>
@@ -110,20 +122,32 @@ public sealed partial class StockWork(TenantGate gate)
                 return new Started(hold.Id, DocumentState.Draft, false);
             }
 
+            if (ModuleOff(scope, DocumentKind.Receipt, form.OrderId is not null) is { } off) return off;
+            var order = form.OrderId is { } ordered ? await Orders.LockAsync(scope, ordered, cancel) : null;
+            if (form.OrderId is not null && (order is null || order.SiteId != form.SiteId)) return Error.Invalid("order_site", "Order");
+            if (order is { State: not OrderState.Sent }) return Error.Conflict("order_not_sent", "Order", [order.Number]);
             var name = Variants.Clean(form.Supplier);
-            if (name.Length is 0 or > 100) return Error.Invalid("supplier_required", "Supplier");
+            if (order is null && name.Length is 0 or > 100) return Error.Invalid("supplier_required", "Supplier");
             var slip = Variants.Clean(form.SlipNo);
             if (slip.Length > 60) return Error.Invalid("slip_long", "SlipNo");
             if (form.WithoutSlip ? slip.Length > 0 : Placeholders.Contains(slip.ToUpperInvariant())) return Error.Invalid(form.WithoutSlip ? "slip_both" : "slip_required", "SlipNo");
 
             var key = name.ToUpperInvariant();
-            var supplier = await scope.Db.Suppliers.SingleOrDefaultAsync(s => s.NameKey == key, cancel);
+            var supplier = await scope.Db.Suppliers.SingleOrDefaultAsync(s => order == null ? s.NameKey == key : s.Id == order.SupplierId, cancel);
             if (supplier is null) scope.Db.Suppliers.Add(supplier = new Supplier { TenantId = tenantId, Id = Guid.CreateVersion7(), Name = name, NameKey = key });
             if (slip.Length > 0 && await ClaimedAsync(scope, supplier.Id, slip, cancel) is { } earlier) return new Started(earlier.Id, earlier.State, true);
 
             var receipt = await Ledger.NewDocumentAsync(scope, DocumentKind.Receipt, form.SiteId, day, cancel, place);
             (receipt.SupplierId, receipt.SlipNo, receipt.Note) = (supplier.Id, slip.Length > 0 ? slip : null, note.Length > 0 ? note : null);
             Claim(scope, receipt);
+            if (order is not null)
+            {
+                receipt.OrderId = order.Id;
+                var due = (await Orders.DueAsync(scope.Db, order.Id, place, cancel)).Where(d => d.Left > 0).Select(d => d.OrderLineId!.Value).ToList();
+                var wanted = await scope.Db.PurchaseLines.AsNoTracking().Where(l => due.Contains(l.Id)).OrderBy(l => l.LineNo).ToListAsync(cancel);
+                if (wanted.Count == 0) return Error.Conflict("order_done", "Order", [order.Number]);
+                scope.Db.DocumentLines.AddRange(wanted.Select((l, i) => Ledger.NewLine(scope, receipt, i + 1, l.SkuId, l.PackId, l.Factor, place, null)));
+            }
             return new Started(receipt.Id, DocumentState.Draft, false);
         }, cancel);
 
@@ -171,13 +195,13 @@ public sealed partial class StockWork(TenantGate gate)
                 }
                 var seen = !hidden.Contains(line.SkuId);
                 views.Add(new(line.Id, line.LineNo, items[line.SkuId], packs[line.SkuId].Single(p => p.Id == line.PackId), line.Entered, line.Quantity, line.Condition, places.GetValueOrDefault(line.LocationId), seen ? before : null, seen ? running.GetValueOrDefault(at) : null,
-                    sources?.SingleOrDefault(s => WorkRules.IsFor(s, line))?.Left));
+                    sources is null ? null : sources.SingleOrDefault(s => WorkRules.IsFor(s, line))?.Left ?? (document.OrderId is null ? null : 0), line.HoldId, line.SourceLineId));
             }
             Task<DocumentLink?> Link(Guid? id) => id is null ? Task.FromResult<DocumentLink?>(null) : scope.Db.Documents.Where(d => d.Id == id).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleOrDefaultAsync(cancel);
             return new DraftView(document.Id, document.Kind, document.Number, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active),
                 places[document.PlaceId!.Value], document.ToPlaceId is { } to ? places.GetValueOrDefault(to) : null, document.ToSite is null ? null : new(document.ToSite.Id, document.ToSite.Code, document.ToSite.Name, document.ToSite.Active), places.Values.Count(p => p is { Kind: LocationKind.Sellable, Active: true }) > 1, document.AssignedTo.DisplayName, document.AssignedToId == scope.Member.Id,
-                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.Party, document.DueOn, await Link(document.ParentId), document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), await Link(document.ReplacesId),
-                running.Any(r => r.Value.Available < 0 && places[r.Key.LocationId].Kind != LocationKind.Transit && !hidden.Contains(r.Key.SkuId)), sources?.Any(s => lines.Where(l => WorkRules.IsFor(s, l)).Sum(l => l.Quantity ?? 0) > s.Left) == true, WorkRules.StartsFilled(document));
+                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.Party, document.DueOn, await Link(document.ParentId), document.OrderId is { } on ? (on, await scope.Db.PurchaseOrders.Where(o => o.Id == on).Select(o => o.Number).SingleAsync(cancel)) : null, document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), await Link(document.ReplacesId),
+                running.Any(r => r.Value.Available < 0 && places[r.Key.LocationId].Kind != LocationKind.Transit && !hidden.Contains(r.Key.SkuId)), views.Where(v => v.Left is not null && v.Condition != Condition.Refused).GroupBy(v => (v.Item.Id, v.HoldId, v.SourceLineId)).Any(g => g.Sum(v => v.Quantity ?? 0) > g.First().Left), WorkRules.StartsFilled(document));
         }, cancel);
 
     /// <summary>The place whose stock the person needs to see: where goods are taken from, or the shelf that they arrive on.</summary>
@@ -208,7 +232,7 @@ public sealed partial class StockWork(TenantGate gate)
     {
         if (document is null || !WorkRules.Drafts.Contains(document.Kind) || !scope.Can(Permissions.ReadStock, document.SiteId)) return Error.NotFound;
         if (!scope.Can(WorkRules.Permission(document.Kind), document.SiteId)) return new Error(ErrorKind.Forbidden, "permission_needed", WorkRules.Permission(document.Kind));
-        return WorkRules.Module(document.Kind) is not { } module || scope.Settings.Modules.Contains(module) ? null : new Error(ErrorKind.Forbidden, "module_off", module);
+        return ModuleOff(scope, document.Kind, document.OrderId is not null);
     }
 
     private static Task<Document?> ClaimedAsync(TenantScope scope, Guid supplierId, string slip, CancellationToken cancel)

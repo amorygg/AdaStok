@@ -2,6 +2,7 @@ using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Catalog;
 using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
@@ -47,8 +48,16 @@ public sealed partial class StockWork
                 document.SeparateReason = why;
             }
             await Ledger.LockChainAsync(scope, document.ParentId, cancel);
+            if (document.OrderId is { } orderId)
+            {
+                if (await Orders.LockAsync(scope, orderId, cancel) is not { State: OrderState.Sent }) return Error.Conflict("order_not_sent", names: [await scope.Db.PurchaseOrders.Where(o => o.Id == orderId).Select(o => o.Number).SingleAsync(cancel)]);
+                // Read now, not when the draft began, so an item that the buyer added in the meantime is accepted.
+                var ordered = await scope.Db.PurchaseLines.AsNoTracking().Where(l => l.OrderId == orderId && !l.Removed).ToDictionaryAsync(l => l.SkuId, l => l.Id, cancel);
+                if (lines.Where(l => !ordered.ContainsKey(l.SkuId)).Select(l => l.SkuId).ToList() is { Count: > 0 } strange) return Error.Conflict("not_on_order", names: await Ledger.CodesAsync(scope, strange, cancel));
+                lines.ForEach(l => l.OrderLineId = ordered[l.SkuId]);
+            }
             if (await Sources.OfAsync(scope, document, cancel) is { } sources && lines.Where(l => l.Condition != Condition.Refused).GroupBy(l => (l.SkuId, l.HoldId, l.SourceLineId)).Where(g => g.Sum(l => l.Quantity!.Value) > (sources.SingleOrDefault(s => WorkRules.IsFor(s, g.First()))?.Left ?? 0)).Select(g => g.Key.SkuId).ToList() is { Count: > 0 } over)
-                return Error.Conflict(lines[0].HoldId is null ? "more_than_left" : "hold_changed", names: await Ledger.CodesAsync(scope, over, cancel));
+                return Error.Conflict(document.OrderId is not null ? "over_order" : lines[0].HoldId is null ? "more_than_left" : "hold_changed", names: await Ledger.CodesAsync(scope, over, cancel));
             if (document.Kind == DocumentKind.Hold && document.DueOn < Ledger.Today(scope)) return Error.Conflict("hold_date");
             if (document.Kind == DocumentKind.Hold) scope.Db.Holds.AddRange(lines.Select(l => Reservations.NewHold(document.Id, l, Ledger.EndOf(scope, document.DueOn!.Value))));
             var posting = await Ledger.PostAsync(scope, document, commandKey, [.. lines.SelectMany(l => WorkRules.Changes(document.Kind, l))], null, cancel);
@@ -86,6 +95,13 @@ public sealed partial class StockWork
 
             var moved = await scope.Db.Movements.AsNoTracking().Where(m => m.PostingId == posting.Id).ToListAsync(cancel);
             var lines = await scope.Db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == documentId && !l.Removed).OrderBy(l => l.LineNo).ToListAsync(cancel);
+            if (original.Kind is DocumentKind.SupplierReturn or DocumentKind.WriteOff && lines[0].OrderLineId is { } orderLine)
+            {
+                // The order asked for these pieces again. Once their replacement came, they cannot come back as well.
+                var ordered = await scope.Db.PurchaseLines.AsNoTracking().SingleAsync(l => l.Id == orderLine, cancel);
+                await Orders.LockAsync(scope, ordered.OrderId, cancel);
+                if ((await Orders.ProgressAsync(scope.Db, [ordered.OrderId], cancel)).GetValueOrDefault(orderLine).DueOf(ordered) < lines[0].Quantity) return Error.Conflict("replacement_came");
+            }
             var opposite = await Ledger.NewDocumentAsync(scope, DocumentKind.Reversal, original.SiteId, Ledger.Today(scope), cancel, original.PlaceId, original.ToPlaceId);
             opposite.Reason = why;
             var copies = lines.Select((l, i) => (Old: l.Id, New: Ledger.CopyLine(scope, opposite, i + 1, l))).ToDictionary(c => c.Old, c => c.New);
@@ -109,6 +125,7 @@ public sealed partial class StockWork
             if (await scope.Db.Documents.Where(d => d.ReplacesId == documentId && d.State != DocumentState.Void).Select(d => (Guid?)d.Id).SingleOrDefaultAsync(cancel) is { } existing) return existing;
             if (original.SlipNo is { } slip && await ClaimedAsync(scope, original.SupplierId!.Value, slip, cancel) is { } other) return Error.Conflict("slip_taken", names: [other.Number]);
             var draft = await Ledger.NewDocumentAsync(scope, original.Kind, original.SiteId, original.OccurredOn, cancel, original.PlaceId, original.ToPlaceId);
+            draft.OrderId = original.OrderId;
             (draft.ReplacesId, draft.SupplierId, draft.SlipNo, draft.Reason, draft.Note) = (documentId, original.SupplierId, original.SlipNo, original.Reason, original.Note);
             Claim(scope, draft);
             var lines = await scope.Db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == documentId && !l.Removed).OrderBy(l => l.LineNo).ToListAsync(cancel);

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Settings;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,7 +14,7 @@ public sealed record NewBusiness(Guid FormKey, string Name, string Template, str
 /// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
 public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
-public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer }
+public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer, ApproveOrder, SendOrder, ReturnedOrder, DeliveryDue, DeliveryLate }
 public sealed record WorkItem(WorkKind Kind, Guid Id, string Number, string SiteCode, string? Detail);
 
 public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, IReadOnlyList<WorkItem> Work, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
@@ -121,8 +122,23 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
             ? await db.Documents.AsNoTracking().Where(d => db.Holds.Any(h => h.DocumentId == d.Id && h.Remaining > 0 && h.ExpiresAt <= today)).OrderBy(d => d.Number).Take(50).Select(d => new { d.Id, d.Number, d.SiteId, Site = d.Site.Code, d.Party }).ToListAsync(cancel) : [];
         var aside = (await StockViews.SitesAsync(scope, Permissions.ReadStock, cancel)).Where(s => SetAside.MaySee(scope, s.Id)).ToList();
         var decide = aside.Count == 0 ? [] : (await SetAside.OpenAsync(scope, [.. aside.Select(s => s.Id)], null, cancel)).Where(r => r.MayRestock || r.MaySendBack || r.MayWriteOff).GroupBy(r => r.Site).ToList();
+        var orders = new List<WorkItem>();
+        if (scope.Settings.Modules.Contains(Modules.Purchasing))
+        {
+            foreach (var o in await db.PurchaseOrders.AsNoTracking().Include(o => o.Supplier).Include(o => o.Site).Where(o => o.State == OrderState.Waiting || o.State == OrderState.Approved || o.State == OrderState.Draft && o.Reason != null).OrderBy(o => o.Number).Take(50).ToListAsync(cancel))
+            {
+                var buys = scope.Can(Permissions.ManagePurchasing, o.SiteId);
+                if (o.State == OrderState.Waiting && scope.Can(Permissions.ApproveAdjustment, o.SiteId) && !(scope.Settings.SeparateReviewer && o.Editors.Contains(me))) orders.Add(new(WorkKind.ApproveOrder, o.Id, o.Number, o.Site.Code, o.Supplier.Name));
+                if (o.State == OrderState.Approved && buys) orders.Add(new(WorkKind.SendOrder, o.Id, o.Number, o.Site.Code, o.Supplier.Name));
+                if (o.State == OrderState.Draft && buys && o.Editors.Contains(me)) orders.Add(new(WorkKind.ReturnedOrder, o.Id, o.Number, o.Site.Code, o.Supplier.Name));
+            }
+            var day = Ledger.Today(scope);
+            orders.AddRange((await Orders.OpenAsync(scope, null, cancel)).Where(o => o.Due <= day && (scope.Can(Permissions.Receive, o.Site.Id) || o.Late && scope.Can(Permissions.ManagePurchasing, o.Site.Id)))
+                .Select(o => new WorkItem(o.Late ? WorkKind.DeliveryLate : WorkKind.DeliveryDue, o.Id, o.Number, o.Site.Code, o.Supplier)));
+        }
         return
         [
+            .. orders,
             .. transfers.Where(t => scope.Can(Permissions.Move, t.To.Id)).Select(t => new WorkItem(WorkKind.Arriving, t.Id, t.Number, t.To.Code, t.From.Name)),
             .. transfers.Where(t => t.Late && !scope.Can(Permissions.Move, t.To.Id) && scope.Can(Permissions.Move, t.From.Id)).Select(t => new WorkItem(WorkKind.LateTransfer, t.Id, t.Number, t.From.Code, t.To.Name)),
             .. decide.Select(g => new WorkItem(WorkKind.Decide, g.Key.Id, "", g.Key.Code, $"{g.Count()}")),
@@ -174,6 +190,7 @@ public sealed partial class Sites(TenantGate gate)
             if (!active && await Places.OpenWorkAsync(scope.Db, d => d.SiteId == siteId || d.ToSiteId == siteId, c => c.SiteId == siteId, cancel) is { Count: > 0 } unfinished)
                 return Error.Conflict("site_has_work", names: unfinished);
             if (!active && (await Transfers.OpenAsync(scope, null, cancel)).Where(t => t.To.Id == siteId).Select(t => t.Number).Take(5).ToList() is { Count: > 0 } arriving) return Error.Conflict("site_expects", names: arriving);
+            if (!active && await scope.Db.PurchaseOrders.Where(o => o.SiteId == siteId && o.State != OrderState.Cancelled && o.State != OrderState.Sent).Select(o => o.Number).ToListAsync(cancel) is var planned && (await Orders.OpenAsync(scope, null, cancel)).Where(o => o.Site.Id == siteId).Select(o => o.Number).Concat(planned).Order(StringComparer.Ordinal).Take(5).ToList() is { Count: > 0 } ordered) return Error.Conflict("site_expects", names: ordered);
             if (!active && !await scope.Db.Sites.AnyAsync(s => s.Active && s.Id != siteId, cancel)) return Error.Conflict("last_site");
             site.Active = active;
             scope.Audit(active ? "site.reopened" : "site.closed", site.Code);

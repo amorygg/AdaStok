@@ -1,3 +1,4 @@
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,7 @@ internal static class Sources
     /// <summary>Nothing when the draft stands on its own. Otherwise only the goods of the earlier document may go on it.</summary>
     public static async Task<IReadOnlyList<SourceLine>?> OfAsync(TenantScope scope, Document document, CancellationToken cancel)
     {
+        if (document is { Kind: DocumentKind.Receipt, OrderId: { } order }) return await Orders.DueAsync(scope.Db, order, document.PlaceId!.Value, cancel);
         if (document.ParentId is not { } parent) return null;
         return document.Kind switch
         {
@@ -39,11 +41,11 @@ internal static class Sources
     /// </summary>
     private static async Task<IReadOnlyList<SourceLine>> StillOnShelfAsync(TenantDb db, Guid receiptId, Guid placeId, CancellationToken cancel)
     {
-        var good = await db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == receiptId && !l.Removed && l.Condition == Condition.Good).OrderBy(l => l.LineNo).Select(l => new { l.Id, l.SkuId, Quantity = l.Quantity ?? 0 }).ToListAsync(cancel);
+        var good = await Standing(db).AsNoTracking().Where(l => l.DocumentId == receiptId && l.Condition == Condition.Good).OrderBy(l => l.LineNo).Select(l => new { l.Id, l.SkuId, l.OrderLineId, Quantity = l.Quantity ?? 0 }).ToListAsync(cancel);
         var ids = good.Select(g => g.Id).ToList();
         var aside = await Standing(db).Where(l => l.SourceLineId != null && ids.Contains(l.SourceLineId.Value)).Select(l => new { l.Id, Source = l.SourceLineId!.Value, Quantity = l.Quantity ?? 0 }).ToListAsync(cancel);
         var asideIds = aside.Select(a => a.Id).ToList();
         var back = await Standing(db).Where(l => l.Document.Kind == DocumentKind.Restock && l.SourceLineId != null && asideIds.Contains(l.SourceLineId.Value)).GroupBy(l => l.SourceLineId!.Value).Select(g => new { g.Key, Sum = g.Sum(l => l.Quantity ?? 0) }).ToDictionaryAsync(g => g.Key, g => g.Sum, cancel);
-        return [.. good.Select(g => new SourceLine(g.SkuId, g.Quantity - aside.Where(a => a.Source == g.Id).Sum(a => a.Quantity - back.GetValueOrDefault(a.Id)), placeId, null, g.Id)).Where(s => s.Left > 0)];
+        return [.. good.Select(g => new SourceLine(g.SkuId, g.Quantity - aside.Where(a => a.Source == g.Id).Sum(a => a.Quantity - back.GetValueOrDefault(a.Id)), placeId, null, g.Id, g.OrderLineId)).Where(s => s.Left > 0)];
     }
 }

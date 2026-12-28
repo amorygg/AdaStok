@@ -1001,6 +1001,50 @@ public sealed class WorkPageTests(TestDatabase db)
         Assert.Contains("item positions agree", ani.Text);
     }
 
+    [Fact]
+    public async Task An_order_is_sent_received_in_part_and_closed_short()
+    {
+        var (ani, business) = await ShopAsync("Toko Pesan");
+        await TurnOnAsync(ani, business, "purchasing");
+        await ani.GoAsync(business + "/orders");
+        await ani.SubmitAsync(business + "/orders", ("Supplier", "Toko Sumber"));
+        var order = ani.Path;
+        await ani.SubmitAsync(order + "/scan", ("Text", "001200"));
+        Assert.Contains("Added. Enter how many.", ani.Text);
+        string Field(string start) => ani.Page.QuerySelector($".lines input[name^='{start}']")!.GetAttribute("name")!;
+        await ani.SubmitAsync(order + "/save", (Field("q-"), "10"), (Field("p-"), "36.000x"), ("Next", "send"));
+        Assert.Contains("Write the number as", ani.Text);
+        Assert.Equal("36.000x", ani.Page.QuerySelector($"input[name='{Field("p-")}']")!.GetAttribute("value"));
+        await ani.SubmitAsync(order + "/save", (Field("p-"), "36.000"), ("Next", "send"));
+        Assert.Contains("Marked as sent.", ani.Text);
+        Assert.Contains("IDR 360.000", ani.Text);
+        await ani.ClickAsync("Print or save for the supplier");
+        Assert.Equal("Purchase order PO-0001", ani.Heading);
+        Assert.Contains("10 Dus × 12", ani.Text);
+
+        await ani.GoAsync(business + "/receive");
+        await ani.ClickAsync("Toko Sumber");
+        Assert.Null(ani.Page.QuerySelector("#Supplier"));
+        await ani.SubmitAsync(business + "/receive", ("SlipNo", ""));
+        Assert.Contains("Copy the number from the slip", ani.Text);
+        Assert.Contains("PO-0001", ani.Text);
+        await ani.SubmitAsync(business + "/receive", ("SlipNo", "SJ-1"));
+        var draft = ani.Path;
+        Assert.Contains("120 pieces still due on the order", ani.Text);
+        await ani.SubmitAsync(draft + "/quantities", (Field("q-"), "11"), ("Next", "review"));
+        Assert.Contains("This is more than is left", ani.Text);
+        await ani.ClickAsync("Edit quantities");
+        await ani.SubmitAsync(draft + "/quantities", (Field("q-"), "8"), ("Next", "review"));
+        await ani.SubmitAsync(draft + "/confirm");
+        await ani.ClickAsync("Order PO-0001");
+        Assert.Contains("24 pieces", ani.Text);
+        await ani.SubmitAsync(order + "/close-short", ("Short", "24"), ("ShortReason", "Out of production"));
+        Assert.Contains("Everything was delivered or closed.", ani.Text);
+        Assert.Contains("24 will not come", ani.Text);
+        await ani.GoAsync(business + "/suppliers");
+        Assert.Contains("Toko Sumber", ani.Text);
+    }
+
     private static async Task TurnOnAsync(Browser browser, string business, params string[] modules)
     {
         await browser.GoAsync(business + "/settings");

@@ -69,7 +69,7 @@ public sealed class SetAside(TenantGate gate)
             (document.ParentId, document.Reason, document.SupplierId) = (line.DocumentId, why, outcome == DocumentKind.SupplierReturn ? await SupplierAsync(db, line.Document, cancel) : null);
             var unit = await db.Packs.Where(p => p.SkuId == line.SkuId && p.IsBase).Select(p => p.Id).SingleAsync(cancel);
             var decided = Ledger.NewLine(scope, document, 1, line.SkuId, unit, 1, quarantine, amount);
-            (decided.ToLocationId, decided.SourceLineId) = (shelf, lineId);
+            (decided.ToLocationId, decided.SourceLineId, decided.OrderLineId) = (shelf, lineId, line.OrderLineId);
             db.DocumentLines.Add(decided);
             var posting = await Ledger.PostAsync(scope, document, commandKey, [.. WorkRules.Changes(outcome, decided)], null, cancel);
             if (!posting.Ok) return posting.Error!;

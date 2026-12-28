@@ -1,6 +1,7 @@
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Core.Settings;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 
@@ -71,11 +72,17 @@ public sealed class SettingsService(TenantGate gate)
     {
         var kinds = new[] { (Module: Modules.DirectReceipt, Kind: DocumentKind.Receipt), (Module: Modules.DirectIssue, Kind: DocumentKind.Issue), (Module: Modules.Reservations, Kind: DocumentKind.Hold), (Module: Modules.Transfers, Kind: DocumentKind.Transfer), (Module: Modules.Transfers, Kind: DocumentKind.Arrival) }
             .Where(m => current.Has(m.Module) && !next.Has(m.Module)).Select(m => m.Kind).ToList();
-        var open = await scope.Db.Documents.Where(d => kinds.Contains(d.Kind) && d.State == DocumentState.Draft).OrderBy(d => d.Number).Select(d => d.Number).Take(5).ToListAsync(cancel);
+        var noOrders = !next.Has(Modules.Purchasing);
+        var open = await scope.Db.Documents.Where(d => d.State == DocumentState.Draft && (d.OrderId == null ? kinds.Contains(d.Kind) : noOrders)).OrderBy(d => d.Number).Select(d => d.Number).Take(5).ToListAsync(cancel);
         if (current.Has(Modules.Counts) && !next.Has(Modules.Counts))
             open.AddRange(await scope.Db.StockCounts.Where(c => c.State == CountState.Counting || c.State == CountState.Review).OrderBy(c => c.Number).Select(c => c.Number).Take(5).ToListAsync(cancel));
         if (current.Has(Modules.Reservations) && !next.Has(Modules.Reservations))
             open.AddRange(await scope.Db.Documents.Where(d => scope.Db.Holds.Any(h => h.DocumentId == d.Id && h.Remaining > 0)).OrderBy(d => d.Number).Select(d => d.Number).Take(5).ToListAsync(cancel));
+        if (current.Has(Modules.Purchasing) && !next.Has(Modules.Purchasing))
+        {
+            open.AddRange((await Orders.OpenAsync(scope, null, cancel)).Select(o => o.Number).Take(5));
+            open.AddRange(await scope.Db.PurchaseOrders.Where(o => o.State == OrderState.Draft || o.State == OrderState.Waiting || o.State == OrderState.Approved).OrderBy(o => o.Number).Select(o => o.Number).Take(5).ToListAsync(cancel));
+        }
         if (current.Has(Modules.Transfers) && !next.Has(Modules.Transfers))
             open.AddRange((await Transfers.OpenAsync(scope, null, cancel)).Select(t => t.Number).Take(5));
         return open.Count > 0 ? Error.Conflict("open_work", names: open) : null;

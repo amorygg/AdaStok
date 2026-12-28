@@ -130,7 +130,8 @@ public sealed partial class StockWork
         if (pack is null || !MayBe(document.Kind, condition)) return Error.NotFound;
         if (document.Kind == DocumentKind.Receipt && !pack.Sku.Active) return Error.Conflict("item_not_received", names: [pack.Sku.Code]);
         var source = (await Sources.OfAsync(scope, document, cancel))?.Where(s => s.SkuId == pack.SkuId).ToList();
-        if (source is { Count: 0 }) return Error.Conflict("not_on_source", names: [pack.Sku.Code]);
+        // A supplier may bring something nobody ordered. It stays on the draft until the buyer adds it to the order.
+        if (source is { Count: 0 } && document.OrderId is null) return Error.Conflict("not_on_source", names: [pack.Sku.Code]);
         var lines = await scope.Db.DocumentLines.Where(l => l.DocumentId == document.Id).ToListAsync(cancel);
         var one = document.ScanAddsOne && text.Length > 0;
         if (lines.FirstOrDefault(l => l.PackId == packId && l.Condition == condition && !l.Removed) is { } there)
@@ -140,12 +141,12 @@ public sealed partial class StockWork
             return new ScanResult(ScanOutcome.AddedOne, there.Id, text, [], []);
         }
         if (lines.Count >= MostLines) return Error.Conflict("work_full");
-        var from = source?[0];
+        var from = source?.FirstOrDefault();
         Guid? aside = condition == Condition.Damaged ? await Places.QuarantineAsync(scope.Db, document.SiteId, cancel) : null;
         // A damaged piece of a delivery starts in the set-aside place. One from a transfer goes there from the truck.
         var at = document.ToPlaceId is null && aside is { } straight ? straight : from?.LocationId ?? document.PlaceId!.Value;
         var line = Ledger.NewLine(scope, document, lines.Select(l => l.LineNo).DefaultIfEmpty(0).Max() + 1, pack.SkuId, packId, pack.Factor, at, one ? 1 : null, from?.HoldId);
-        (line.ToLocationId, line.Condition, line.SourceLineId) = (document.ToPlaceId is null ? null : aside ?? document.ToPlaceId, condition, from?.LineId);
+        (line.ToLocationId, line.Condition, line.SourceLineId, line.OrderLineId) = (document.ToPlaceId is null ? null : aside ?? document.ToPlaceId, condition, from?.LineId, from?.OrderLineId);
         scope.Db.DocumentLines.Add(line);
         return new ScanResult(one ? ScanOutcome.AddedOne : ScanOutcome.Added, line.Id, text, [], []);
     }

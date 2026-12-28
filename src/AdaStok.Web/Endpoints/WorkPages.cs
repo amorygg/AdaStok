@@ -15,13 +15,13 @@ internal static class WorkPages
 
         foreach (var (path, kind) in new[] { ("receive", DocumentKind.Receipt), ("issue", DocumentKind.Issue) })
         {
-            pages.MapGet("/" + path, (Guid tenant, HttpContext http, StockWork work, CancellationToken cancel) => ListAsync(tenant, kind, http, work, cancel));
+            pages.MapGet("/" + path, (Guid tenant, Guid? order, HttpContext http, StockWork work, CancellationToken cancel) => ListAsync(tenant, kind, http, work, cancel, order: order));
             changes.MapPost("/" + path, async (Guid tenant, IFormCollection form, HttpContext http, StockWork work, CancellationToken cancel) =>
             {
                 var (site, place) = form.Where("Site");
-                var start = new StartWork(kind, site, form.Day("OccurredOn"), form["Supplier"], form["SlipNo"], form["WithoutSlip"] == "on", form["Reason"], form["Note"], PlaceId: place);
+                var start = new StartWork(kind, site, form.Day("OccurredOn"), form["Supplier"], form["SlipNo"], form["WithoutSlip"] == "on", form["Reason"], form["Note"], PlaceId: place, OrderId: Guid.TryParse(form["Order"], out var order) ? order : null);
                 var started = await work.StartAsync(http.User.Caller(), tenant, start, cancel);
-                return Reply.CanCorrect(started.Result.Error) ? await ListAsync(tenant, kind, http, work, cancel, started.Result.Error, start)
+                return Reply.CanCorrect(started.Result.Error) ? await ListAsync(tenant, kind, http, work, cancel, started.Result.Error, start, start.OrderId)
                     : Reply.Show(http, started, s => Results.LocalRedirect(s.State == DocumentState.Draft ? $"/b/{tenant}/drafts/{s.DocumentId}{(s.SeenBefore ? "?done=slip_open" : "")}" : $"/b/{tenant}/documents/{s.DocumentId}?done=slip_seen"));
             });
         }
@@ -107,10 +107,10 @@ internal static class WorkPages
         public string? this[string name] => Form[name];
     }
 
-    private static async Task<IResult> ListAsync(Guid tenant, DocumentKind kind, HttpContext http, StockWork work, CancellationToken cancel, Error? error = null, StartWork? typed = null)
+    private static async Task<IResult> ListAsync(Guid tenant, DocumentKind kind, HttpContext http, StockWork work, CancellationToken cancel, Error? error = null, StartWork? typed = null, Guid? order = null)
     {
         var visit = await work.ListAsync(http.User.Caller(), tenant, kind, cancel);
-        return Reply.Show(http, visit, view => Reply.Page<WorkPage>(new { visit.Shell, View = view, Error = error, Typed = typed }, error is null ? 200 : Reply.StatusOf(error)));
+        return Reply.Show(http, visit, view => Reply.Page<WorkPage>(new { visit.Shell, View = view, Error = error, Typed = typed, Order = view.Orders.FirstOrDefault(o => o.Id == order) }, error is null ? 200 : Reply.StatusOf(error)));
     }
 
     private static async Task<IResult> DraftAsync(Guid tenant, Guid draft, HttpContext http, StockWork work, CancellationToken cancel, string? done = null, Guid? line = null, Error? error = null, ScanResult? scan = null, IReadOnlyDictionary<Guid, string>? typed = null)

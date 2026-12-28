@@ -67,7 +67,7 @@
                 }
                 else
                 {
-                    <form method="post" action="@Url("items")">
+                    <form method="post" action="@Url("items")" data-stay>
                         <AntiforgeryToken />
                         <div class="offers">@foreach (var match in offers) { <button class="bin" name="Item" value="@match.Item.Id"><strong>@ItemLine.Name(match.Item)</strong><span>@match.Item.Code</span></button> }</div>
                     </form>

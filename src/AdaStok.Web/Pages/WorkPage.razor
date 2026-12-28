@@ -7,13 +7,48 @@
         <WorkRows Shell="Shell" Rows="View.Drafts" Path="drafts" />
         <h2>@(receiving ? L("Start another delivery", "Mulai penerimaan lain") : L("Start another", "Mulai yang lain"))</h2>
     }
+    @if (receiving && Order is null && View.Orders.Count > 0)
+    {
+        <h2>@L("Expected on orders", "Ditunggu dari pembelian")</h2>
+        <ul class="rows">
+            @foreach (var due in View.Orders)
+            {
+                <li>
+                    <span class="bin code">@due.Site.Code</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/receive?order=@due.Id">@due.Supplier</a>
+                        @if (due.Due < View.Today) { <span class="state">@L("Late", "Terlambat")</span> }
+                        <p class="hint">@due.Number · @L($"expected {Day(due.Due)}", $"perkiraan tiba {Day(due.Due)}")</p>
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (View.MayBuyDirect) { <h2>@L("A delivery without an order", "Kiriman tanpa pembelian")</h2> }
+    }
+    @if (receiving && Order is null && !View.MayBuyDirect)
+    {
+        @if (View.Orders.Count == 0)
+        {
+            <section class="tray"><h2>@L("No delivery is expected", "Tidak ada kiriman yang ditunggu")</h2><p>@L("Deliveries are booked on a purchase order that was sent to the supplier. Ask the buyer to send one first.", "Kiriman dicatat pada pembelian yang sudah dikirim ke pemasok. Minta bagian pembelian mengirimnya dulu.")</p>@if (Shell.Permissions.Contains(Permissions.ManagePurchasing)) { <p><a class="button primary" href="/b/@Shell.TenantId/orders">@L("Open purchase orders", "Buka pembelian")</a></p> }</section>
+        }
+    }
+    else
+    {
     <form method="post" action="/b/@Shell.TenantId/@(receiving ? "receive" : "issue")">
         <AntiforgeryToken />
-        <PlaceField Sites="View.Sites" Places="View.Places" Chosen="@PlaceField.Value(Typed?.SiteId, Typed?.PlaceId)" Label="@(receiving ? L("Where did it arrive?", "Tiba di mana?") : L("From which site?", "Dari lokasi mana?"))" />
+        @if (Order is not null)
+        {
+            <input type="hidden" name="Order" value="@Order.Id" />
+            <p>@L("Delivery for", "Kiriman untuk") <a href="/b/@Shell.TenantId/orders/@Order.Id">@L("order", "pembelian") @Order.Number</a>, <strong>@Order.Supplier</strong></p>
+        }
+        <PlaceField Sites="@(Order is null ? View.Sites : [Order.Site])" Places="View.Places" Chosen="@PlaceField.Value(Typed?.SiteId, Typed?.PlaceId)" Label="@(receiving ? L("Where did it arrive?", "Tiba di mana?") : L("From which site?", "Dari lokasi mana?"))" />
         @if (receiving)
         {
+            @if (Order is null)
+            {
             <Field Name="Supplier" Label="@L("Supplier", "Pemasok")" Value="@Typed?.Supplier" Error="Error" maxlength="100" list="suppliers" autocomplete="off" required />
             <datalist id="suppliers">@foreach (var name in View.Suppliers) { <option value="@name"></option> }</datalist>
+            }
             <Field Name="SlipNo" Label="@L("Number on the delivery slip", "Nomor di surat jalan")" Hint="@L("Copy it as printed. It stops the same delivery from being entered twice.", "Salin seperti tercetak. Ini mencegah kiriman yang sama dimasukkan dua kali.")" Value="@Typed?.SlipNo" Error="Error" maxlength="60" autocomplete="off" spellcheck="false" />
             <label class="choice"><input type="checkbox" name="WithoutSlip" value="on" checked="@(Typed?.WithoutSlip == true)" /><span>@L("The delivery came without a slip", "Kiriman datang tanpa surat jalan")</span></label>
         }
@@ -31,6 +66,7 @@
         <Field Name="OccurredOn" Label="@L("Date", "Tanggal")" Type="date" Value="@((Typed?.OccurredOn ?? View.Today).ToString("yyyy-MM-dd"))" max="@View.Today.ToString("yyyy-MM-dd")" Error="Error" required />
         <button class="primary">@(receiving ? L("Start receiving", "Mulai terima") : L("Choose the goods", "Pilih barang"))</button>
     </form>
+    }
     @if (View.Recent.Count > 0)
     {
         <h2>@L("Recently saved", "Baru disimpan")</h2>
@@ -43,4 +79,6 @@
     [Parameter] public WorkList View { get; set; } = null!;
     [Parameter] public Error? Error { get; set; }
     [Parameter] public StartWork? Typed { get; set; }
+    /// <summary>The purchase order this delivery is booked on. It already names the supplier.</summary>
+    [Parameter] public OrderChoice? Order { get; set; }
 }

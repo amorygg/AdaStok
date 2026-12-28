@@ -4,7 +4,7 @@ using AdaStok.Core.Settings;
 namespace AdaStok.Infrastructure.Stock;
 
 /// <summary>What a draft may take from the document it continues. HoldId and LineId say which part of it.</summary>
-internal sealed record SourceLine(Guid SkuId, decimal Left, Guid LocationId, Guid? HoldId = null, Guid? LineId = null);
+internal sealed record SourceLine(Guid SkuId, decimal Left, Guid LocationId, Guid? HoldId = null, Guid? LineId = null, Guid? OrderLineId = null);
 
 /// <summary>What each kind of stock work needs and does. It is in one place, so a new kind cannot skip a rule.</summary>
 internal static class WorkRules
@@ -24,9 +24,9 @@ internal static class WorkRules
     };
 
     /// <summary>Nothing for moves inside a site. Every shop can have something broken to set aside.</summary>
-    public static string? Module(DocumentKind kind) => kind switch
+    public static string? Module(DocumentKind kind, bool onOrder = false) => kind switch
     {
-        DocumentKind.Receipt => Modules.DirectReceipt,
+        DocumentKind.Receipt => onOrder ? Modules.Purchasing : Modules.DirectReceipt,
         DocumentKind.Hold => Modules.Reservations,
         DocumentKind.Move => null,
         DocumentKind.Transfer or DocumentKind.Arrival => Modules.Transfers,
@@ -62,7 +62,7 @@ internal static class WorkRules
     /// Drafts that start with the lines of an earlier document. A line left empty means that part did not come yet. It is
     /// shown on the review page and stays open there, instead of stopping the parts that did arrive.
     /// </summary>
-    public static bool StartsFilled(Document document) => document.Kind == DocumentKind.Arrival;
+    public static bool StartsFilled(Document document) => document.Kind == DocumentKind.Arrival || document.OrderId is not null;
 
     public static bool IsFor(SourceLine source, DocumentLine line) => source.SkuId == line.SkuId && source.HoldId == line.HoldId && source.LineId == line.SourceLineId;
 }

@@ -26,6 +26,7 @@
         @if (View.Supplier is not null) { <div><dt>@L("From", "Dari")</dt><dd>@View.Supplier, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")</dd></div> }
         @if (View.Party is not null) { <div><dt>@L("Customer", "Pelanggan")</dt><dd>@View.Party</dd></div> }
         @if (View.Parent is { } parent) { <div><dt>@L("Belongs to", "Bagian dari")</dt><dd><a href="@Url(parent)">@Lang.Kind(parent.Kind) @parent.Number</a></dd></div> }
+        @if (View.Order is { } order) { <div><dt>@L("Ordered on", "Dipesan lewat")</dt><dd><a href="/b/@Shell.TenantId/orders/@order.Id">@L("Order", "Pembelian") @order.Number</a></dd></div> }
         @if (View.Cancels is { } cancelled) { <div><dt>@L("Cancels", "Membatalkan")</dt><dd><a href="@Url(cancelled)">@Lang.Kind(cancelled.Kind) @cancelled.Number</a></dd></div> }
         @if (View.Replaces is { } old) { <div><dt>@L("Replaces", "Menggantikan")</dt><dd><a href="@Url(old)">@old.Number</a></dd></div> }
         @if (View.SeparateReason is not null) { <div><dt>@L("Why it is a separate delivery", "Mengapa ini kiriman terpisah")</dt><dd>@View.SeparateReason</dd></div> }

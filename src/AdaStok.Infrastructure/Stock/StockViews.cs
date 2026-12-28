@@ -1,6 +1,7 @@
 using AdaStok.Core;
 using AdaStok.Core.Access;
 using AdaStok.Infrastructure.Catalog;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,7 +17,7 @@ public sealed record StockList(SiteView Site, IReadOnlyList<StockRow> Rows, stri
 public sealed record MovementRow(long Version, DateTimeOffset At, decimal Change, decimal After, decimal Reserved, decimal ReservedAfter, DocumentKind Kind, string Number, Guid DocumentId, string? Reason, string Actor);
 public sealed record SiteStock(SiteView Site, Figures? Stock);
 /// <summary>Goods expected here. They are a promise from someone else and never count as stock.</summary>
-public sealed record Incoming(string From, Guid Id, string Number, DateOnly Due, bool Late, decimal Quantity);
+public sealed record Incoming(string From, Guid Id, string Number, DateOnly Due, bool Late, decimal Quantity, bool IsOrder = false);
 
 /// <summary>Version is the one of this place, for a correction that must not overwrite a newer change.</summary>
 public sealed record PlaceStock(PlaceView Place, Figures? Stock, long Version);
@@ -29,7 +30,7 @@ public sealed record DocumentLineView(int LineNo, ItemRow Item, PackView Pack, d
 public sealed record DocumentLink(Guid Id, DocumentKind Kind, string Number);
 public sealed record DocumentView(Guid Id, DocumentKind Kind, string Number, DocumentState State, SiteView Site, PlaceView? Place, PlaceView? To, string CreatedBy, DateTimeOffset CreatedAt, DateOnly OccurredOn, string? Reason, string? Note,
     string? Supplier, string? SlipNo, string? SeparateReason, string? PostedBy, DateTimeOffset? PostedAt, IReadOnlyList<DocumentLineView> Lines,
-    string? Party, DocumentLink? Parent, DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace, bool MaySetAside, IReadOnlyList<RelatedDocument> Later, Guid? CountId);
+    string? Party, DocumentLink? Parent, (Guid Id, string Number)? Order, DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace, bool MaySetAside, IReadOnlyList<RelatedDocument> Later, Guid? CountId);
 
 public sealed record LedgerProblem(string Kind, string Item, DocumentLink? Document);
 public sealed record LedgerCheck(int Positions, IReadOnlyList<LedgerProblem> Differences);
@@ -93,7 +94,8 @@ public sealed class StockViews(TenantGate gate)
                 [.. rows.Take(HistoryPage)], rows.Count > HistoryPage ? rows[HistoryPage - 1].Version : null,
                 chosen.Kind == LocationKind.Sellable && !hidden.Contains(site.Id) && Counts.MayCorrect(scope) && scope.Can(Permissions.ApproveAdjustment, site.Id),
                 hidden.Contains(site.Id) ? [] : await Reservations.OpenAsync(scope, db.Holds.Where(h => h.SkuId == skuId && h.Location.SiteId == site.Id), cancel),
-                [.. (await Transfers.OpenAsync(scope, skuId, cancel)).Where(t => t.To.Id == site.Id).Select(t => new Incoming(t.From.Name, t.Id, t.Number, t.Due, t.Late, t.OnTheWay.Sum(i => i.Remaining)))]);
+                [.. (await Transfers.OpenAsync(scope, skuId, cancel)).Where(t => t.To.Id == site.Id).Select(t => new Incoming(t.From.Name, t.Id, t.Number, t.Due, t.Late, t.OnTheWay.Sum(i => i.Remaining))),
+                    .. (await Orders.OpenAsync(scope, skuId, cancel)).Where(o => o.Site.Id == site.Id).Select(o => new Incoming(o.Supplier, o.Id, o.Number, o.Due, o.Late, o.Lines.Sum(l => l.Left), IsOrder: true))]);
         }, cancel);
 
     public Task<Visit<DocumentView>> DocumentAsync(Caller caller, Guid tenantId, Guid documentId, CancellationToken cancel = default) =>
@@ -115,7 +117,7 @@ public sealed class StockViews(TenantGate gate)
             return new DocumentView(document.Id, document.Kind, document.Number, document.State, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active),
                 several || document.ToPlaceId is not null ? places.SingleOrDefault(p => p.Id == document.PlaceId) : null, places.SingleOrDefault(p => p.Id == document.ToPlaceId), document.CreatedBy.DisplayName, document.CreatedAt,
                 document.OccurredOn, document.Reason, document.Note, document.Supplier?.Name, document.SlipNo, document.SeparateReason, posting?.Actor, posting?.PostedAt, [.. (await LinesAsync(db, documentId, await Counts.HiddenAsync(scope, document.SiteId, cancel), cancel)).Select(l => outside ? l with { After = null } : l)],
-                document.Party, document.ParentId is { } parent ? await Link(db.Documents.Where(d => d.Id == parent)) : null, cancelledBy, posting?.ReversesId is { } undone ? await Link(db.Postings.Where(p => p.Id == undone).Select(p => p.Document)) : null,
+                document.Party, document.ParentId is { } parent ? await Link(db.Documents.Where(d => d.Id == parent)) : null, document.OrderId is { } on ? (on, await db.PurchaseOrders.Where(o => o.Id == on).Select(o => o.Number).SingleAsync(cancel)) : null, cancelledBy, posting?.ReversesId is { } undone ? await Link(db.Postings.Where(p => p.Id == undone).Select(p => p.Document)) : null,
                 document.ReplacesId is { } replaced ? await Link(db.Documents.Where(d => d.Id == replaced)) : null, replacedBy,
                 canBeUndone && cancelledBy is null && scope.Can(Permissions.ApproveAdjustment, document.SiteId),
                 canBeUndone && WorkRules.Drafts.Contains(document.Kind) && document.ParentId is null && cancelledBy is not null && replacedBy is null && scope.Can(WorkRules.Permission(document.Kind), document.SiteId),

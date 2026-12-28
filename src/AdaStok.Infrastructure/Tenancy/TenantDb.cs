@@ -2,6 +2,7 @@ using System.Text.Json;
 using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Imports;
+using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -38,6 +39,8 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Movement> Movements => Set<Movement>();
     public DbSet<Balance> Balances => Set<Balance>();
     public DbSet<Hold> Holds => Set<Hold>();
+    public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
+    public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
     public DbSet<StockCount> StockCounts => Set<StockCount>();
     public DbSet<CountLine> CountLines => Set<CountLine>();
     public DbSet<CountAttempt> CountAttempts => Set<CountAttempt>();
@@ -132,6 +135,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
         ConfigureCatalog(model);
         ConfigureImports(model);
         ConfigureStock(model);
+        ConfigurePurchasing(model);
         SnakeCase.NameColumns(model);
     }
 
@@ -269,6 +273,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ReplacesId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ParentId }).OnDelete(DeleteBehavior.Restrict);
             b.Property(x => x.Party).HasMaxLength(100);
+            b.HasOne<PurchaseOrder>().WithMany().HasForeignKey(x => new { x.TenantId, x.OrderId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.ToSite).WithMany().HasForeignKey(x => new { x.TenantId, x.ToSiteId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.PlaceId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.ToPlaceId }).OnDelete(DeleteBehavior.Restrict);
@@ -288,6 +293,8 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             Owned(b, "suppliers");
             b.Property(x => x.Name).HasMaxLength(100);
             b.Property(x => x.NameKey).HasMaxLength(100);
+            b.Property(x => x.Contact).HasMaxLength(200);
+            b.ToTable(t => t.HasCheckConstraint("lead_days_range", "lead_days BETWEEN 0 AND 365"));
             b.HasIndex(x => new { x.TenantId, x.NameKey }).IsUnique();
         });
         model.Entity<SlipClaim>(b =>
@@ -308,6 +315,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             Named(b.Property(x => x.Condition));
             b.HasOne(x => x.Document).WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.ToLocationId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<PurchaseLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.OrderLineId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<DocumentLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.SourceLineId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Pack).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -418,6 +426,45 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne(x => x.CountedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CountedById }).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<LedgerMismatch>(b => { b.ToView("ledger_mismatches"); b.HasNoKey(); });
+    }
+
+    private static void ConfigurePurchasing(ModelBuilder model)
+    {
+        model.Entity<PurchaseOrder>(b =>
+        {
+            Owned(b, "purchase_orders");
+            Named(b.Property(x => x.State));
+            b.Property(x => x.Number).HasMaxLength(20);
+            b.Property(x => x.Note).HasMaxLength(300);
+            b.Property(x => x.Reason).HasMaxLength(300);
+            b.HasOne(x => x.Supplier).WithMany().HasForeignKey(x => new { x.TenantId, x.SupplierId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Site).WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CreatedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.ApprovedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.ApprovedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.State, x.ExpectedOn });
+        });
+        model.Entity<PurchaseLine>(b =>
+        {
+            Owned(b, "purchase_lines");
+            b.ToTable(t =>
+            {
+                t.HasCheckConstraint("quantity_exact", "(entered IS NULL) = (quantity IS NULL) AND (entered IS NULL OR entered >= 0 AND quantity = entered * factor)");
+                t.HasCheckConstraint("closed_short_range", "closed_short >= 0 AND closed_short <= coalesce(quantity, 0)");
+                t.HasCheckConstraint("price_range", "price >= 0");
+            });
+            b.Property(x => x.Factor).HasPrecision(20, 6);
+            b.Property(x => x.Entered).HasPrecision(20, 6);
+            b.Property(x => x.Quantity).HasPrecision(20, 6);
+            b.Property(x => x.ClosedShort).HasPrecision(20, 6);
+            b.Property(x => x.Price).HasPrecision(20, 4);
+            b.HasOne(x => x.Order).WithMany().HasForeignKey(x => new { x.TenantId, x.OrderId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Pack).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.OrderId, x.LineNo }).IsUnique();
+            // One line per item, so a delivery in any pack counts towards exactly one line.
+            b.HasIndex(x => new { x.TenantId, x.OrderId, x.SkuId }).IsUnique().HasFilter("NOT removed").HasDatabaseName("one_order_line_per_item");
+        });
     }
 
     private static void Named<TEnum>(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<TEnum> property) where TEnum : struct, Enum =>
