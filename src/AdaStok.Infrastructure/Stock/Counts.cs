@@ -20,7 +20,15 @@ public sealed record SheetLine(Guid Id, ItemRow Item, IReadOnlyList<PackView> Pa
 public sealed record CountSheet(Guid Id, string Number, CountState State, SiteView Site, PlaceView? Place, string Counter, bool Mine, bool MayTakeOver, bool MayReview, bool MayDiscard, bool Strict, int Version, IReadOnlyList<SheetLine> Lines);
 
 public sealed record AttemptView(int Attempt, decimal Expected, decimal Counted, string CountedBy, DateTimeOffset CountedAt, AttemptOutcome Outcome);
-public sealed record ReviewLine(Guid Id, ItemRow Item, decimal Expected, decimal Counted, decimal Difference, string CountedBy, DateTimeOffset CountedAt, bool AddedByCounter, IReadOnlyList<AttemptView> Earlier);
+/// <summary>
+/// Promised is what customers were promised from this place right now. Changed means stock or reservations moved after
+/// the count, so its result no longer fits. AtRisk lists the reservations behind a shortage.
+/// </summary>
+public sealed record ReviewLine(Guid Id, ItemRow Item, decimal Expected, decimal Counted, decimal Difference, string CountedBy, DateTimeOffset CountedAt, bool AddedByCounter, IReadOnlyList<AttemptView> Earlier, decimal Promised, bool Changed, IReadOnlyList<ReservationRow> AtRisk)
+{
+    public decimal Short => Math.Max(0, Promised - Counted);
+}
+
 public sealed record CountReview(Guid Id, string Number, CountState State, SiteView Site, PlaceView? Place, string Counter, int Version, IReadOnlyList<ReviewLine> Lines, bool MayApprove, bool CountedByMe, string? Reviewer, DateTimeOffset? ClosedAt, string? Reason, DocumentLink? Correction, bool Independent);
 
 /// <summary>
@@ -134,6 +142,7 @@ public sealed class Counts(TenantGate gate)
             if (lines.Count(l => l.Counted is null) is > 0 and var open) return new CountResult(CountState.Counting, 0, null, open);
             if (await RecountMovedAsync(scope, lines, cancel) is > 0 and var moved) return new CountResult(CountState.Counting, moved, null);
             count.SubmittedAt = scope.Now;
+            await StopSalesAsync(scope, count, lines, cancel);
             if (lines.Any(l => l.Counted != l.Expected))
             {
                 count.State = CountState.Review;
@@ -141,6 +150,7 @@ public sealed class Counts(TenantGate gate)
                 return new CountResult(CountState.Review, 0, null);
             }
             Close(scope, count, lines, CountState.Agreed);
+            await EndFreezesAsync(scope, count, CountState.Agreed, cancel);
             scope.Audit("count.agreed", count.Number, ("rows", $"{lines.Count}"));
             return new CountResult(CountState.Agreed, 0, null);
         }, cancel);
@@ -160,10 +170,15 @@ public sealed class Counts(TenantGate gate)
             var ids = lines.Select(l => l.SkuId).ToList();
             var items = (await Items.RowsAsync(db.Skus.Where(s => ids.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
             var people = await PeopleAsync(scope, lines, cancel);
+            var open = count.State == CountState.Review;
+            var now = open ? await db.Balances.AsNoTracking().Where(b => b.LocationId == count.LocationId && ids.Contains(b.SkuId)).ToDictionaryAsync(b => b.SkuId, cancel) : [];
+            var atRisk = new Dictionary<Guid, IReadOnlyList<ReservationRow>>();
+            foreach (var l in lines.Where(l => now.GetValueOrDefault(l.SkuId)?.Reserved > l.Counted))
+                atRisk[l.SkuId] = await Reservations.OpenAsync(scope, db.Holds.Where(h => h.SkuId == l.SkuId && h.LocationId == l.LocationId), cancel);
             var correction = await db.Documents.Where(d => d.CountId == countId).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleOrDefaultAsync(cancel);
             return new CountReview(count.Id, count.Number, count.State, new(count.SiteId, count.Site.Code, count.Site.Name, count.Site.Active), await PlaceAsync(scope.Db, count, cancel), count.Counter.DisplayName, count.Version,
                 [.. lines.Select(l => new ReviewLine(l.Id, items[l.SkuId], l.Expected, l.Counted!.Value, l.Counted.Value - l.Expected, l.CountedBy!.DisplayName, l.CountedAt!.Value, l.AddedByCounter,
-                    [.. attempts[l.Id].Select(a => new AttemptView(a.Attempt, a.Expected, a.Counted, a.CountedBy.DisplayName, a.CountedAt, a.Outcome))]))
+                    [.. attempts[l.Id].Select(a => new AttemptView(a.Attempt, a.Expected, a.Counted, a.CountedBy.DisplayName, a.CountedAt, a.Outcome))], now.GetValueOrDefault(l.SkuId)?.Reserved ?? 0, open && now.GetValueOrDefault(l.SkuId)?.Version is var version && version != l.SnapshotVersion, atRisk.GetValueOrDefault(l.SkuId) ?? []))
                     .OrderBy(l => l.Difference == 0).ThenBy(l => l.Item.Code, StringComparer.Ordinal)],
                 count.State == CountState.Review && approver && MayDecide(scope, people), people.Contains(scope.Member.Id), count.Reviewer?.DisplayName, count.ClosedAt, count.Reason, correction,
                 count.ReviewerId is { } reviewer && !people.Contains(reviewer));
@@ -197,6 +212,9 @@ public sealed class Counts(TenantGate gate)
                 return new CountResult(CountState.Counting, moved, null);
             }
 
+            var promised = (await Ledger.LockAsync(scope, lines.Select(l => (l.SkuId, l.LocationId)), cancel)).ToDictionary(s => s.SkuId, s => s.Reserved);
+            if (lines.Where(l => l.Counted < promised[l.SkuId]).Select(l => l.SkuId).ToList() is { Count: > 0 } @short) return Error.Conflict("promised_more", names: await Ledger.CodesAsync(scope, @short, cancel));
+
             var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Adjustment, count.SiteId, Ledger.Today(scope), cancel, count.LocationId);
             (document.CountId, document.Reason) = (countId, why);
             var ids = lines.Select(l => l.SkuId).ToList();
@@ -204,14 +222,30 @@ public sealed class Counts(TenantGate gate)
             var changes = lines.Where(l => l.Counted != l.Expected).Select((l, i) => new StockChange(
                 Ledger.NewLine(scope, document, i + 1, l.SkuId, units[l.SkuId], 1, l.LocationId, Math.Abs(l.Counted!.Value - l.Expected)), l.Counted.Value - l.Expected)).ToList();
             scope.Db.DocumentLines.AddRange(changes.Select(c => c.Line));
-            var posting = await Ledger.PostAsync(scope, document, commandKey, changes, null, cancel);
+            var posting = await Ledger.PostAsync(scope, document, commandKey, changes, null, cancel, settlesFreeze: true);
             if (!posting.Ok) return posting.Error!;
+            await EndFreezesAsync(scope, count, CountState.Posted, cancel);
             (count.ReviewerId, count.Reason) = (scope.Member.Id, why);
             Close(scope, count, lines, CountState.Posted);
             Ledger.Remember(scope, commandKey, fingerprint, document.Id);
             scope.Audit("count.approved", count.Number, ("by", document.Number), ("note", why), ("review", (await PeopleAsync(scope, lines, cancel)).Contains(scope.Member.Id) ? "direct" : "independent"));
             return new CountResult(CountState.Posted, 0, document.Id);
         }, cancel);
+
+    /// <summary>
+    /// Sends only the items back whose stock or reservations changed after they were counted. This is the step after a
+    /// promise was settled: the shelf is looked at once more before anything is corrected.
+    /// </summary>
+    public Task<Visit<int>> CountChangedAgainAsync(Caller caller, Guid tenantId, Guid countId, CancellationToken cancel = default) =>
+        ChangeAsync<int>(caller, tenantId, countId, CountState.Review, async (scope, count) =>
+        {
+            if (!scope.Can(Permissions.ApproveAdjustment, count.SiteId)) return new Error(ErrorKind.Forbidden, "permission_needed", Permissions.ApproveAdjustment);
+            var moved = await RecountMovedAsync(scope, await scope.Db.CountLines.Where(l => l.CountId == countId).ToListAsync(cancel), cancel);
+            if (moved == 0) return 0;
+            (count.State, count.SubmittedAt) = (CountState.Counting, null);
+            scope.Audit("count.moved", count.Number, ("rows", $"{moved}"));
+            return moved;
+        }, cancel, anyone: true);
 
     /// <summary>Asks for the differing items to be counted once more. The first result stays on record.</summary>
     public Task<Visit<bool>> SendBackAsync(Caller caller, Guid tenantId, Guid countId, string? reason, CancellationToken cancel = default) =>
@@ -237,12 +271,16 @@ public sealed class Counts(TenantGate gate)
         }, cancel, anyone: true);
 
     public Task<Visit<bool>> DiscardAsync(Caller caller, Guid tenantId, Guid countId, CancellationToken cancel = default) =>
-        ChangeAsync<bool>(caller, tenantId, countId, null, (scope, count) =>
+        ChangeAsync<bool>(caller, tenantId, countId, null, async (scope, count) =>
         {
-            if (count.CreatedById != scope.Member.Id && !scope.Can(Permissions.ApproveAdjustment, count.SiteId)) return Task.FromResult<Outcome<bool>>(Error.Conflict("count_not_yours"));
+            var approver = scope.Can(Permissions.ApproveAdjustment, count.SiteId);
+            if (count.CreatedById != scope.Member.Id && !approver) return Error.Conflict("count_not_yours");
+            // Throwing away an observed shortage starts sales again, so it is not for the person who found it.
+            if (!approver && await scope.Db.Freezes.AnyAsync(f => f.CountId == countId && f.EndedAt == null, cancel)) return Error.Conflict("count_stops_sales");
+            await EndFreezesAsync(scope, count, CountState.Discarded, cancel);
             (count.State, count.ClosedAt) = (CountState.Discarded, scope.Now);
             scope.Audit("count.discarded", count.Number);
-            return Task.FromResult<Outcome<bool>>(true);
+            return true;
         }, cancel, anyone: true);
 
     /// <summary>
@@ -267,6 +305,7 @@ public sealed class Counts(TenantGate gate)
             if (await Places.ShelfAsync(scope.Db, siteId, placeId, cancel) is not { } location) return Error.NotFound;
             var now = (await Ledger.LockAsync(scope, [(skuId, location)], cancel)).Single();
             if (now.Version != version) return Error.Conflict("stock_moved", "Counted");
+            if (amount < now.Reserved) return Error.Conflict("correct_below_promised", "Counted", [Numbers.Format(now.Reserved, scope.Settings.Locale)]);
             if (now.OnHand == amount) return Error.Conflict("no_difference", "Counted");
             var document = await Ledger.NewDocumentAsync(scope, DocumentKind.Adjustment, siteId, Ledger.Today(scope), cancel, location);
             document.Reason = why;
@@ -333,6 +372,24 @@ public sealed class Counts(TenantGate gate)
             line.CountedAt = total is null ? null : scope.Now;
         }
         return null;
+    }
+
+    /// <summary>Records what was seen and stops sales wherever fewer pieces lie than were promised. A second look keeps the first record.</summary>
+    private static async Task StopSalesAsync(TenantScope scope, StockCount count, IReadOnlyList<CountLine> lines, CancellationToken cancel)
+    {
+        var states = (await Ledger.LockAsync(scope, lines.Select(l => (l.SkuId, l.LocationId)), cancel)).ToDictionary(s => s.SkuId);
+        foreach (var line in lines.Where(l => l.Counted < states[l.SkuId].Reserved))
+        {
+            if (await scope.Db.Freezes.AnyAsync(f => f.SkuId == line.SkuId && f.LocationId == line.LocationId && f.EndedAt == null, cancel)) continue;
+            scope.Db.Freezes.Add(new Freeze { TenantId = scope.TenantId, Id = Guid.CreateVersion7(), SkuId = line.SkuId, LocationId = line.LocationId, CountId = count.Id, Observed = line.Counted!.Value, Promised = states[line.SkuId].Reserved, StartedById = scope.Member.Id, StartedAt = scope.Now });
+            scope.Audit("count.shortage", count.Number, ("item", (await Ledger.CodesAsync(scope, [line.SkuId], cancel))[0]), ("found", Items.Exact(line.Counted.Value)), ("promised", Items.Exact(states[line.SkuId].Reserved)));
+        }
+    }
+
+    private static async Task EndFreezesAsync(TenantScope scope, StockCount count, CountState how, CancellationToken cancel)
+    {
+        foreach (var freeze in await scope.Db.Freezes.Where(f => f.CountId == count.Id && f.EndedAt == null).ToListAsync(cancel))
+            (freeze.EndedAt, freeze.EndedById, freeze.Resolution) = (scope.Now, scope.Member.Id, how);
     }
 
     private static async Task<int> RecountMovedAsync(TenantScope scope, IReadOnlyList<CountLine> lines, CancellationToken cancel)

@@ -67,3 +67,25 @@ public sealed class CountAttempt : TenantRow
     public AttemptOutcome Outcome { get; set; }
     public Membership CountedBy { get; set; } = null!;
 }
+
+/// <summary>
+/// A count found fewer goods than customers were promised. Until someone settles that, nothing more is promised or
+/// taken from this place. The numbers seen at the start stay, whatever happens afterwards.
+/// </summary>
+public sealed class Freeze : TenantRow
+{
+    public Guid Id { get; set; }
+    public Guid SkuId { get; set; }
+    public Guid LocationId { get; set; }
+    public Guid CountId { get; set; }
+    public decimal Observed { get; set; }
+    public decimal Promised { get; set; }
+    public Guid StartedById { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    public Guid? EndedById { get; set; }
+    /// <summary>How the count behind it ended.</summary>
+    public CountState? Resolution { get; set; }
+    public StockCount Count { get; set; } = null!;
+    public Location Location { get; set; } = null!;
+}

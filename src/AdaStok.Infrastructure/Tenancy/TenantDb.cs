@@ -40,6 +40,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Balance> Balances => Set<Balance>();
     public DbSet<Hold> Holds => Set<Hold>();
     public DbSet<Exchange> Exchanges => Set<Exchange>();
+    public DbSet<Freeze> Freezes => Set<Freeze>();
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
     public DbSet<StockCount> StockCounts => Set<StockCount>();
@@ -439,6 +440,20 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             Named(b.Property(x => x.Outcome));
             b.HasOne<CountLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.LineId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.CountedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CountedById }).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Freeze>(b =>
+        {
+            Owned(b, "position_freezes");
+            b.ToTable(t => t.HasCheckConstraint("fewer_than_promised", "observed >= 0 AND observed < promised"));
+            b.Property(x => x.Observed).HasPrecision(20, 6);
+            b.Property(x => x.Promised).HasPrecision(20, 6);
+            b.Property(x => x.Resolution).HasConversion(v => v == null ? null : SnakeCase.Of(v.Value.ToString()), v => v == null ? null : Enum.Parse<CountState>(v, true)).HasMaxLength(20);
+            b.HasOne(x => x.Count).WithMany().HasForeignKey(x => new { x.TenantId, x.CountId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Sku>().WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Location).WithMany().HasForeignKey(x => new { x.TenantId, x.LocationId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.StartedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.EndedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.SkuId, x.LocationId }).IsUnique().HasFilter("ended_at IS NULL").HasDatabaseName("one_open_freeze");
         });
         model.Entity<LedgerMismatch>(b => { b.ToView("ledger_mismatches"); b.HasNoKey(); });
     }

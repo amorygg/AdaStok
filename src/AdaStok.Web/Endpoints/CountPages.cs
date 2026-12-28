@@ -64,6 +64,12 @@ internal static class CountPages
             return Reply.CanCorrect(visit.Result.Error) ? await ReviewAsync(tenant, count, http, counts, cancel, error: visit.Result.Error)
                 : Reply.Show(http, visit, r => Results.LocalRedirect(r.State == CountState.Posted ? $"/b/{tenant}/counts/{count}/review?done=count_approved" : $"/b/{tenant}/counts/{count}?done=count_again&again={r.Recount}"));
         });
+        changes.MapPost("/counts/{count:guid}/again", async (Guid tenant, Guid count, HttpContext http, Counts counts, CancellationToken cancel) =>
+        {
+            var visit = await counts.CountChangedAgainAsync(http.User.Caller(), tenant, count, cancel);
+            return Reply.CanCorrect(visit.Result.Error) ? await ReviewAsync(tenant, count, http, counts, cancel, error: visit.Result.Error)
+                : Reply.Show(http, visit, moved => Results.LocalRedirect(moved > 0 ? $"/b/{tenant}/counts/{count}?done=count_again&again={moved}" : $"/b/{tenant}/counts/{count}/review"));
+        });
         changes.MapPost("/counts/{count:guid}/send-back", async (Guid tenant, Guid count, IFormCollection form, HttpContext http, Counts counts, CancellationToken cancel) =>
         {
             var visit = await counts.SendBackAsync(http.User.Caller(), tenant, count, form["BackReason"], cancel);

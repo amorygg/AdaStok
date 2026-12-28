@@ -16,7 +16,7 @@
     private static string Path(WorkItem item) => item.Kind switch
     {
         WorkKind.CountIt => $"counts/{item.Id}",
-        WorkKind.ReviewCount => $"counts/{item.Id}/review",
+        WorkKind.ReviewCount or WorkKind.Shortage => $"counts/{item.Id}/review",
         WorkKind.HoldDue => $"reservations/{item.Id}",
         WorkKind.Decide => "set-aside",
         WorkKind.Exchange => $"exchanges/{item.Id}",
@@ -39,6 +39,7 @@
         WorkKind.DeliveryLate => L($"Delivery from {item.Detail} is late", $"Kiriman dari {item.Detail} terlambat"),
         WorkKind.Return => L("Finish the return", "Selesaikan retur") + For(item),
         WorkKind.Exchange => L($"The replacement for {item.Detail} is here", $"Pengganti untuk {item.Detail} sudah ada"),
+        WorkKind.Shortage => L("Fewer goods than were promised to customers", "Barang lebih sedikit dari yang dijanjikan ke pelanggan"),
         WorkKind.Arriving => L($"Receive the goods from {item.Detail}", $"Terima barang dari {item.Detail}"),
         WorkKind.LateTransfer => L($"Goods sent to {item.Detail} are late", $"Barang ke {item.Detail} terlambat"),
         WorkKind.Decide => L($"Decide about {item.Detail} goods set aside", $"Putuskan {item.Detail} barang yang disisihkan"),

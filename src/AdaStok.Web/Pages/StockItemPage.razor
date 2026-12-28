@@ -4,6 +4,13 @@
         @if (View.Stock is { } here && WorkText.Shelf(here, View.Item.BaseUnit, Shell.Locale) is { } shelf) { <p>@shelf.</p> }
         <p>@View.Item.Code, @View.Site.Name@(Boxes() is { } boxes ? $". {L("That is", "Itu sama dengan")} {boxes}." : ".")</p>
     </section>
+    @foreach (var shortage in View.Shortages)
+    {
+        <div class="problem" role="status">
+            <strong>@L("Sales are stopped here", "Penjualan dihentikan di sini")</strong>
+            <p>@L($"A count found {Numbers.Format(shortage.Observed, Shell.Locale)}, but {Numbers.Format(shortage.Promised, Shell.Locale)} are promised to customers.", $"Hitungan menemukan {Numbers.Format(shortage.Observed, Shell.Locale)}, tetapi {Numbers.Format(shortage.Promised, Shell.Locale)} sudah dijanjikan ke pelanggan.")<text> </text>@if (Shell.Permissions.Contains(Permissions.ApproveAdjustment)) { <a href="/b/@Shell.TenantId/counts/@shortage.CountId/review">@L("Settle it", "Selesaikan")</a> } else { @L("Someone who can approve corrections has to settle it.", "Orang yang bisa menyetujui koreksi harus menyelesaikannya.") }</p>
+        </div>
+    }
     @if (View.Places.Count(p => p.Place.Kind == LocationKind.Sellable) > 1 || View.Stock?.SetAside > 0)
     {
         <h2>@L("Where it is", "Letaknya")</h2>

@@ -1198,6 +1198,80 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.Freeze", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("count_id");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<Guid?>("EndedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ended_by_id");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<decimal>("Observed")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("observed");
+
+                    b.Property<decimal>("Promised")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("promised");
+
+                    b.Property<string>("Resolution")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("resolution");
+
+                    b.Property<Guid>("SkuId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sku_id");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("StartedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("started_by_id");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "CountId");
+
+                    b.HasIndex("TenantId", "EndedById");
+
+                    b.HasIndex("TenantId", "LocationId");
+
+                    b.HasIndex("TenantId", "StartedById");
+
+                    b.HasIndex("TenantId", "SkuId", "LocationId")
+                        .IsUnique()
+                        .HasDatabaseName("one_open_freeze")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.ToTable("position_freezes", "adastok", t =>
+                        {
+                            t.HasCheckConstraint("fewer_than_promised", "observed >= 0 AND observed < promised");
+                        });
+                });
+
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Hold", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -2502,6 +2576,48 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.Navigation("Return");
 
                     b.Navigation("Sku");
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.Freeze", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.StockCount", "Count")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EndedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.Location", "Location")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Catalog.Sku", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SkuId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "StartedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Count");
+
+                    b.Navigation("Location");
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Hold", b =>

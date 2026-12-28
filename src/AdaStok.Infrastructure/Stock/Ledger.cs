@@ -73,12 +73,13 @@ internal static class Ledger
     /// the same stock twice. What is reserved for a customer cannot leave without their reservation. The database
     /// refuses both even if this check were wrong.
     /// </summary>
-    public static async Task<Outcome<Posting>> PostAsync(TenantScope scope, Document document, Guid commandKey, IReadOnlyList<StockChange> changes, Guid? reverses, CancellationToken cancel)
+    public static async Task<Outcome<Posting>> PostAsync(TenantScope scope, Document document, Guid commandKey, IReadOnlyList<StockChange> changes, Guid? reverses, CancellationToken cancel, bool settlesFreeze = false)
     {
         var real = changes.Where(c => c.Delta != 0 || c.Reserved != 0).ToList();
         var totals = real.GroupBy(c => (c.Line.SkuId, c.LocationId)).ToDictionary(g => g.Key, g => (OnHand: g.Sum(c => c.Delta), Reserved: g.Sum(c => c.Reserved)));
         var states = (await LockAsync(scope, totals.Keys, cancel))
             .Select(s => (s.SkuId, OnHand: s.OnHand + totals[(s.SkuId, s.LocationId)].OnHand, Reserved: s.Reserved + totals[(s.SkuId, s.LocationId)].Reserved)).ToList();
+        if (!settlesFreeze && await FrozenAsync(scope, real, cancel) is { } frozen) return frozen;
         if (await ChangedHoldAsync(scope, real, cancel) is { } changed) return changed;
         if (states.Where(s => s.OnHand < 0).Select(s => s.SkuId).ToList() is { Count: > 0 } missing) return Error.Conflict("not_enough", names: await CodesAsync(scope, missing, cancel));
         if (states.Where(s => s.OnHand < s.Reserved).Select(s => s.SkuId).ToList() is { Count: > 0 } promised) return Error.Conflict("only_reserved_left", names: await CodesAsync(scope, promised, cancel));
@@ -93,6 +94,20 @@ internal static class Ledger
         }));
         document.State = DocumentState.Posted;
         return posting;
+    }
+
+    /// <summary>
+    /// A frozen place gives nothing away and promises nothing new. Giving a reservation back or receiving goods still
+    /// works, because the freeze must not stand in the way of its own solution.
+    /// </summary>
+    private static async Task<Error?> FrozenAsync(TenantScope scope, IReadOnlyList<StockChange> changes, CancellationToken cancel)
+    {
+        var taking = changes.Where(c => c.Delta < 0 || c.Reserved > 0).Select(c => (c.Line.SkuId, c.LocationId)).ToHashSet();
+        if (taking.Count == 0) return null;
+        var skus = taking.Select(t => t.SkuId).Distinct().ToList();
+        var open = await scope.Db.Freezes.AsNoTracking().Where(f => f.EndedAt == null && skus.Contains(f.SkuId)).Select(f => new { f.SkuId, f.LocationId }).ToListAsync(cancel);
+        var stopped = open.Where(f => taking.Contains((f.SkuId, f.LocationId))).Select(f => f.SkuId).ToList();
+        return stopped.Count > 0 ? Error.Conflict("sales_stopped", names: await CodesAsync(scope, stopped, cancel)) : null;
     }
 
     /// <summary>Read after the positions are locked, because a reservation only changes together with its position.</summary>

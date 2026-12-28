@@ -102,10 +102,11 @@ internal static class WorkText
     /// <summary>Shown under the available amount when the shelf holds more than may be sold.</summary>
     public static string? Shelf(Figures stock, string unit, string locale)
     {
-        if (stock is { Reserved: 0, SetAside: 0 }) return null;
+        if (stock is { Reserved: 0, SetAside: 0, Stopped: 0 }) return null;
         var parts = new List<string> { L($"{Quantity(stock.OnHand, unit, locale)} on the shelf", $"{Quantity(stock.OnHand, unit, locale)} di rak") };
         if (stock.Reserved != 0) parts.Add(L($"{Numbers.Format(stock.Reserved, locale)} reserved", $"{Numbers.Format(stock.Reserved, locale)} dipesan"));
         if (stock.SetAside != 0) parts.Add(L($"{Numbers.Format(stock.SetAside, locale)} set aside", $"{Numbers.Format(stock.SetAside, locale)} disisihkan"));
+        if (stock.Stopped != 0) parts.Add(L($"sales of {Numbers.Format(stock.Stopped, locale)} stopped by a count", $"penjualan {Numbers.Format(stock.Stopped, locale)} dihentikan hitungan"));
         return string.Join(", ", parts);
     }
 

@@ -25,7 +25,10 @@ public sealed record PlaceStock(PlaceView Place, Figures? Stock, long Version);
 
 /// <summary>Stock adds up the whole site. The movements belong to one place, because only there do they lead to one balance.</summary>
 public sealed record StockItem(ItemRow Item, IReadOnlyList<PackView> Packs, SiteView Site, Figures? Stock, IReadOnlyList<PlaceStock> Places, PlaceStock Place, IReadOnlyList<SiteStock> Sites, IReadOnlyList<MovementRow> Movements, long? NextBefore, bool MayCorrect,
-    IReadOnlyList<ReservationRow> Reservations, IReadOnlyList<Incoming> Incoming);
+    IReadOnlyList<ReservationRow> Reservations, IReadOnlyList<Incoming> Incoming, IReadOnlyList<Shortage> Shortages);
+
+/// <summary>A count that found less than was promised, with the numbers it saw.</summary>
+public sealed record Shortage(Guid CountId, string Count, decimal Observed, decimal Promised);
 
 public sealed record DocumentLineView(int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal Factor, decimal? Quantity, Condition Condition, decimal? Change, decimal? After, decimal Reserved);
 public sealed record DocumentLink(Guid Id, DocumentKind Kind, string Number);
@@ -75,7 +78,7 @@ public sealed class StockViews(TenantGate gate)
             var item = (await Items.RowsAsync(db.Skus.Where(s => s.Id == skuId), cancel)).SingleOrDefault();
             if (item is null || await ChooseSiteAsync(scope, siteId, Permissions.ReadStock, cancel) is not { } site) return Error.NotFound;
             var sites = await SitesAsync(scope, Permissions.ReadStock, cancel);
-            var balances = await db.Balances.AsNoTracking().Where(b => b.SkuId == skuId && b.Location.Kind != LocationKind.Transit).Select(b => new { b.Location.SiteId, b.LocationId, b.Location.Kind, b.OnHand, b.Reserved, b.Version }).ToListAsync(cancel);
+            var balances = await db.Balances.AsNoTracking().Where(b => b.SkuId == skuId && b.Location.Kind != LocationKind.Transit).Select(b => new { b.Location.SiteId, b.LocationId, b.Location.Kind, b.OnHand, b.Reserved, b.Version, Stopped = db.Freezes.Any(f => f.EndedAt == null && f.SkuId == b.SkuId && f.LocationId == b.LocationId) }).ToListAsync(cancel);
             var shelves = await db.Locations.AsNoTracking().Where(l => l.SiteId == site.Id && l.Kind != LocationKind.Transit).OrderBy(l => l.Kind == LocationKind.Quarantine).ThenByDescending(l => l.IsMain).ThenBy(l => l.Code)
                 .Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).ToListAsync(cancel);
             var chosen = shelves.SingleOrDefault(p => placeId == null ? p.IsMain : p.Id == placeId);
@@ -88,15 +91,16 @@ public sealed class StockViews(TenantGate gate)
             foreach (var s in sites) if ((await Counts.HiddenAsync(scope, s.Id, cancel)).Contains(skuId)) hidden.Add(s.Id);
             // The history would give the amount away as surely as the number itself.
             if (hidden.Contains(site.Id)) rows.Clear();
-            Figures? At(Guid at) => hidden.Contains(at) ? null : new(balances.Where(b => b.SiteId == at && b.Kind == LocationKind.Sellable).Sum(b => b.OnHand), balances.Where(b => b.SiteId == at).Sum(b => b.Reserved), balances.Where(b => b.SiteId == at && b.Kind == LocationKind.Quarantine).Sum(b => b.OnHand));
-            PlaceStock In(PlaceView place) => balances.SingleOrDefault(b => b.LocationId == place.Id) is { } b ? new(place, hidden.Contains(site.Id) ? null : new(b.OnHand, b.Reserved), b.Version) : new(place, hidden.Contains(site.Id) ? null : default(Figures), 0);
+            Figures? At(Guid at) => hidden.Contains(at) ? null : new(balances.Where(b => b.SiteId == at && b.Kind == LocationKind.Sellable).Sum(b => b.OnHand), balances.Where(b => b.SiteId == at).Sum(b => b.Reserved), balances.Where(b => b.SiteId == at && b.Kind == LocationKind.Quarantine).Sum(b => b.OnHand), balances.Where(b => b.SiteId == at && b.Stopped).Sum(b => b.OnHand - b.Reserved));
+            PlaceStock In(PlaceView place) => balances.SingleOrDefault(b => b.LocationId == place.Id) is { } b ? new(place, hidden.Contains(site.Id) ? null : new(b.OnHand, b.Reserved, Stopped: b.Stopped ? b.OnHand - b.Reserved : 0), b.Version) : new(place, hidden.Contains(site.Id) ? null : default(Figures), 0);
             return new StockItem(item, (await Items.PacksAsync(db, [skuId], cancel))[skuId], site, At(site.Id), [.. shelves.Select(In).Where(p => p.Place.Active || p.Stock is not { OnHand: 0 })], In(chosen),
                 [.. sites.Select(s => new SiteStock(s, At(s.Id)))],
                 [.. rows.Take(HistoryPage)], rows.Count > HistoryPage ? rows[HistoryPage - 1].Version : null,
                 chosen.Kind == LocationKind.Sellable && !hidden.Contains(site.Id) && Counts.MayCorrect(scope) && scope.Can(Permissions.ApproveAdjustment, site.Id),
                 hidden.Contains(site.Id) ? [] : await Reservations.OpenAsync(scope, db.Holds.Where(h => h.SkuId == skuId && h.Location.SiteId == site.Id), cancel),
                 [.. (await Transfers.OpenAsync(scope, skuId, cancel)).Where(t => t.To.Id == site.Id).Select(t => new Incoming(t.From.Name, t.Id, t.Number, t.Due, t.Late, t.OnTheWay.Sum(i => i.Remaining))),
-                    .. (await Orders.OpenAsync(scope, skuId, cancel)).Where(o => o.Site.Id == site.Id).Select(o => new Incoming(o.Supplier, o.Id, o.Number, o.Due, o.Late, o.Lines.Sum(l => l.Left), IsOrder: true))]);
+                    .. (await Orders.OpenAsync(scope, skuId, cancel)).Where(o => o.Site.Id == site.Id).Select(o => new Incoming(o.Supplier, o.Id, o.Number, o.Due, o.Late, o.Lines.Sum(l => l.Left), IsOrder: true))],
+                hidden.Contains(site.Id) ? [] : await db.Freezes.AsNoTracking().Where(f => f.EndedAt == null && f.SkuId == skuId && f.Location.SiteId == site.Id).Select(f => new Shortage(f.CountId, f.Count.Number, f.Observed, f.Promised)).ToListAsync(cancel));
         }, cancel);
 
     public Task<Visit<DocumentView>> DocumentAsync(Caller caller, Guid tenantId, Guid documentId, CancellationToken cancel = default) =>
@@ -168,13 +172,13 @@ public sealed class StockViews(TenantGate gate)
     internal static async Task<Dictionary<Guid, Figures>> AmountsAsync(TenantScope scope, IReadOnlyCollection<Guid> skuIds, Guid siteId, DateOnly? asOf, CancellationToken cancel)
     {
         var db = scope.Db;
-        static Dictionary<Guid, Figures> Add(IEnumerable<(Guid Sku, LocationKind Kind, decimal OnHand, decimal Reserved)> rows) => rows.GroupBy(r => r.Sku).ToDictionary(g => g.Key, g =>
-            new Figures(g.Where(r => r.Kind == LocationKind.Sellable).Sum(r => r.OnHand), g.Sum(r => r.Reserved), g.Where(r => r.Kind == LocationKind.Quarantine).Sum(r => r.OnHand)));
+        static Dictionary<Guid, Figures> Add(IEnumerable<(Guid Sku, LocationKind Kind, decimal OnHand, decimal Reserved, bool Stopped)> rows) => rows.GroupBy(r => r.Sku).ToDictionary(g => g.Key, g =>
+            new Figures(g.Where(r => r.Kind == LocationKind.Sellable).Sum(r => r.OnHand), g.Sum(r => r.Reserved), g.Where(r => r.Kind == LocationKind.Quarantine).Sum(r => r.OnHand), g.Where(r => r.Stopped).Sum(r => r.OnHand - r.Reserved)));
         if (asOf is null)
-            return Add((await db.Balances.AsNoTracking().Where(b => skuIds.Contains(b.SkuId) && b.Location.SiteId == siteId && b.Location.Kind != LocationKind.Transit).Select(b => new { b.SkuId, b.Location.Kind, b.OnHand, b.Reserved }).ToListAsync(cancel)).Select(b => (b.SkuId, b.Kind, b.OnHand, b.Reserved)));
+            return Add((await db.Balances.AsNoTracking().Where(b => skuIds.Contains(b.SkuId) && b.Location.SiteId == siteId && b.Location.Kind != LocationKind.Transit).Select(b => new { b.SkuId, b.Location.Kind, b.OnHand, b.Reserved, Stopped = db.Freezes.Any(f => f.EndedAt == null && f.SkuId == b.SkuId && f.LocationId == b.LocationId) }).ToListAsync(cancel)).Select(b => (b.SkuId, b.Kind, b.OnHand, b.Reserved, b.Stopped)));
         var cutoff = Ledger.EndOf(scope, asOf.Value);
         var last = await db.Movements.AsNoTracking().Where(m => skuIds.Contains(m.SkuId) && m.Location.SiteId == siteId && m.Location.Kind != LocationKind.Transit && m.Posting.PostedAt < cutoff)
             .GroupBy(m => new { m.SkuId, m.LocationId }).Select(g => g.OrderByDescending(m => m.BalanceVersion).Select(m => new { m.SkuId, m.Location.Kind, m.BalanceAfter, m.ReservedAfter }).First()).ToListAsync(cancel);
-        return Add(last.Select(m => (m.SkuId, m.Kind, m.BalanceAfter, m.ReservedAfter)));
+        return Add(last.Select(m => (m.SkuId, m.Kind, m.BalanceAfter, m.ReservedAfter, false)));
     }
 }

@@ -14,7 +14,7 @@ public sealed record NewBusiness(Guid FormKey, string Name, string Template, str
 /// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
 public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
-public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer, ApproveOrder, SendOrder, ReturnedOrder, DeliveryDue, DeliveryLate, Return, Exchange }
+public enum WorkKind { CountIt, ReviewCount, Shortage, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer, ApproveOrder, SendOrder, ReturnedOrder, DeliveryDue, DeliveryLate, Return, Exchange }
 public sealed record WorkItem(WorkKind Kind, Guid Id, string Number, string SiteCode, string? Detail);
 
 public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, IReadOnlyList<WorkItem> Work, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
@@ -113,7 +113,7 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
     {
         var (db, me) = (scope.Db, scope.Member.Id);
         var counts = await db.StockCounts.AsNoTracking().Where(c => c.State == CountState.Counting && c.CounterId == me || c.State == CountState.Review).OrderBy(c => c.CreatedAt).Take(50)
-            .Select(c => new { c.Id, c.Number, c.State, c.SiteId, Site = c.Site.Code, Counter = c.Counter.DisplayName }).ToListAsync(cancel);
+            .Select(c => new { c.Id, c.Number, c.State, c.SiteId, Site = c.Site.Code, Counter = c.Counter.DisplayName, Short = db.Freezes.Any(f => f.CountId == c.Id && f.EndedAt == null) }).ToListAsync(cancel);
         var drafts = await db.Documents.AsNoTracking().Where(d => d.State == DocumentState.Draft && d.AssignedToId == me).OrderBy(d => d.CreatedAt).Take(50)
             .Select(d => new { d.Id, d.Number, d.Kind, d.SiteId, Site = d.Site.Code, Supplier = d.Supplier!.Name, d.Party }).ToListAsync(cancel);
         var today = Ledger.EndOf(scope, Ledger.Today(scope));
@@ -148,7 +148,7 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
             .. decide.Select(g => new WorkItem(WorkKind.Decide, g.Key.Id, "", g.Key.Code, $"{g.Count()}")),
             .. due.Where(d => scope.Can(Permissions.Reserve, d.SiteId)).Select(d => new WorkItem(WorkKind.HoldDue, d.Id, d.Number, d.Site, d.Party)),
             .. counts.Where(c => c.State == CountState.Counting && scope.Can(Permissions.SubmitCount, c.SiteId)).Select(c => new WorkItem(WorkKind.CountIt, c.Id, c.Number, c.Site, null)),
-            .. counts.Where(c => c.State == CountState.Review && scope.Can(Permissions.ApproveAdjustment, c.SiteId)).Select(c => new WorkItem(WorkKind.ReviewCount, c.Id, c.Number, c.Site, c.Counter)),
+            .. counts.Where(c => c.State == CountState.Review && scope.Can(Permissions.ApproveAdjustment, c.SiteId)).Select(c => new WorkItem(c.Short ? WorkKind.Shortage : WorkKind.ReviewCount, c.Id, c.Number, c.Site, c.Counter)),
             .. drafts.Where(d => scope.Can(WorkRules.Permission(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind switch { DocumentKind.Receipt => WorkKind.Receive, DocumentKind.Hold => WorkKind.Reserve, DocumentKind.Move or DocumentKind.Transfer or DocumentKind.Arrival => WorkKind.Move, DocumentKind.Return => WorkKind.Return, _ => WorkKind.Issue }, d.Id, d.Number, d.Site, d.Supplier ?? d.Party)),
         ];
     }

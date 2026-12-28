@@ -1094,6 +1094,53 @@ public sealed class WorkPageTests(TestDatabase db)
         Assert.Contains("1 piece, Kaos polos, size M, color Merah", ani.Text);
     }
 
+    [Fact]
+    public async Task A_count_below_a_promise_is_settled_page_by_page()
+    {
+        var (ani, business) = await ShopAsync("Toko Kurang");
+        await TurnOnAsync(ani, business, "reservations");
+        await ani.GoAsync(business + "/stock?find=001200");
+        var item = ani.Path.Split('?')[0];
+        await ani.SubmitAsync(item + "/correct", ("Counted", "10"), ("Reason", "Opening"));
+        await ani.GoAsync(business + "/reservations");
+        await ani.SubmitAsync(business + "/reservations", ("Party", "Bu Rina"));
+        var draft = ani.Path;
+        await ani.SubmitAsync(draft + "/scan", ("Text", "aa-01"));
+        await ani.SubmitAsync(draft + "/lines", ("Pack", ani.Page.QuerySelector(".offers button")!.GetAttribute("value")!));
+        await ani.SubmitAsync(draft + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "6"), ("Next", "review"));
+        await ani.SubmitAsync(draft + "/confirm");
+        var hold = ani.Path.Split('?')[0];
+
+        await ani.GoAsync(business + "/counts");
+        await ani.SubmitAsync(business + "/counts");
+        var count = ani.Path.Split('?')[0];
+        async Task CountAsync(string pieces)
+        {
+            var fields = ani.Page.QuerySelectorAll(".amounts input").Select(i => i.GetAttribute("name")!).ToList();
+            await ani.SubmitAsync(count + "/amounts", (fields[0], ""), (fields[1], pieces), ("Next", "submit"));
+        }
+        await CountAsync("4");
+        Assert.Contains("Fewer goods than were promised", ani.Text);
+        Assert.Contains("4 found, 6 promised, 2 at risk", ani.Text);
+        Assert.Null(ani.Page.QuerySelector($"form[action='{count}/approve']"));
+        await ani.GoAsync(item);
+        Assert.Contains("Sales are stopped here", ani.Text);
+        Assert.Equal("0 pieces available", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        await ani.ClickAsync("Settle it");
+        await ani.ClickAsync("Bu Rina");
+        await ani.SubmitAsync(hold + "/release", (ani.Page.QuerySelector($"form[action='{hold}/release'] input[name^='q-']")!.GetAttribute("name")!, "2"), ("ReleaseReason", "Shelf has only four"));
+        await ani.GoAsync(count + "/review");
+        Assert.Contains("Count again before you correct", ani.Text);
+        await ani.SubmitAsync(count + "/again");
+        Assert.Contains("Count 1 items again.", ani.Text);
+        await CountAsync("4");
+        await ani.SubmitAsync(count + "/approve", ("Reason", "Six are missing"));
+        Assert.Contains("Stock was corrected", ani.Text);
+        await ani.GoAsync(item);
+        Assert.DoesNotContain("Sales are stopped here", ani.Text);
+        Assert.Contains("4 pieces on the shelf, 4 reserved", ani.Text);
+    }
+
     private static async Task TurnOnAsync(Browser browser, string business, params string[] modules)
     {
         await browser.GoAsync(business + "/settings");

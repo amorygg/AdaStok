@@ -1,5 +1,7 @@
 @{
     var differing = View.Lines.Where(l => l.Difference != 0).ToList();
+    var short_ = View.Lines.Where(l => l.Short > 0).ToList();
+    var changed = View.Lines.Where(l => l.Changed).ToList();
     var same = View.Lines.Where(l => l.Difference == 0).ToList();
 }
 <Frame Shell="Shell" Site="View.Site" Title="@($"{L("Count", "Hitung")} {View.Number}")">
@@ -17,6 +19,40 @@
             <p>@View.Reviewer, @(View.ClosedAt is { } at ? At(at, Shell.TimeZone) : ""): @View.Reason</p>
             <p>@(View.Independent ? L("Approved by someone who did not count.", "Disetujui oleh orang yang tidak ikut menghitung.") : L("Direct owner correction. The person who counted also approved it.", "Koreksi langsung oleh pemilik. Yang menghitung juga yang menyetujui."))</p>
             @if (View.Correction is { } link) { <p><a href="/b/@Shell.TenantId/documents/@link.Id">@Lang.Kind(link.Kind) @link.Number</a></p> }
+        </section>
+    }
+    @if (short_.Count > 0)
+    {
+        <section class="tray" role="alert">
+            <h2>@L("Fewer goods than were promised", "Barang lebih sedikit dari yang dijanjikan")</h2>
+            <p>@L("Sales of these items are stopped here until this is settled. Nothing was corrected and no customer lost their goods.", "Penjualan barang ini dihentikan di sini sampai masalahnya selesai. Belum ada koreksi dan belum ada pesanan yang dilepas.")</p>
+            <ul class="rows">
+                @foreach (var line in short_)
+                {
+                    <li>
+                        <div class="grow">
+                            <strong>@ItemLine.Name(line.Item)</strong>
+                            <p>@L($"{Numbers.Format(line.Counted, Shell.Locale)} found, {Numbers.Format(line.Promised, Shell.Locale)} promised, {Numbers.Format(line.Short, Shell.Locale)} at risk", $"{Numbers.Format(line.Counted, Shell.Locale)} ditemukan, {Numbers.Format(line.Promised, Shell.Locale)} dijanjikan, {Numbers.Format(line.Short, Shell.Locale)} terancam")</p>
+                            @foreach (var row in line.AtRisk)
+                            {
+                                <p>@if (Shell.Modules.Contains(Modules.Reservations)) { <a href="/b/@Shell.TenantId/reservations/@row.Id">@ReservationsPage.Who(row.Party)</a> } else { @ReservationsPage.Who(row.Party) } <span class="hint">@row.Number · @Quantity(row.Items.Sum(i => i.Remaining), line.Item.BaseUnit, Shell.Locale) · @L($"until {Day(row.Until)}", $"sampai {Day(row.Until)}")</span></p>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+            <p>@L("Talk to the customers. Then open a reservation and give back what cannot be kept, or keep it at another place. After that, count these items again.", "Hubungi pelanggannya. Lalu buka pesanannya dan lepaskan yang tidak bisa disimpan, atau simpan di tempat lain. Setelah itu, hitung ulang barang ini.")</p>
+        </section>
+    }
+    else if (changed.Count > 0)
+    {
+        <section class="tray" role="status">
+            <h2>@L("Count again before you correct", "Hitung ulang sebelum mengoreksi")</h2>
+            <p>@L($"Stock or reservations changed after the count: {string.Join(", ", changed.Select(l => l.Item.Code))}. The other items keep their result.", $"Stok atau pesanan berubah setelah hitungan: {string.Join(", ", changed.Select(l => l.Item.Code))}. Barang lain tetap memakai hasilnya.")</p>
+            <form method="post" action="@Url("again")">
+                <AntiforgeryToken />
+                <button class="primary">@L($"Count {changed.Count} items again", $"Hitung ulang {changed.Count} barang")</button>
+            </form>
         </section>
     }
     <h2>@L($"Differences: {differing.Count}", $"Selisih: {differing.Count}")</h2>
@@ -53,7 +89,11 @@
     }
     @if (View.State == CountState.Review)
     {
-        @if (View.MayApprove)
+        @if (View.MayApprove && (short_.Count > 0 || changed.Count > 0))
+        {
+            <p class="note">@L("The correction becomes possible when the promises fit what is there and the count is fresh.", "Koreksi bisa dilakukan setelah pesanan sesuai dengan barang yang ada dan hitungannya baru.")</p>
+        }
+        else if (View.MayApprove)
         {
             @if (View.CountedByMe)
             {

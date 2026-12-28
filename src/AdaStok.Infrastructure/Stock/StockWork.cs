@@ -19,10 +19,13 @@ public sealed record OrderChoice(Guid Id, string Number, string Supplier, SiteVi
 
 public sealed record WorkList(DocumentKind Kind, IReadOnlyList<SiteView> Sites, IReadOnlyList<PlaceView> Places, IReadOnlyList<WorkRow> Drafts, IReadOnlyList<WorkRow> Recent, IReadOnlyList<string> Suppliers, IReadOnlyList<OrderChoice> Orders, bool MayBuyDirect, DateOnly Today);
 
-/// <summary>What is on the shelf, how much of it is promised to customers, and what was set aside and cannot be sold.</summary>
-public readonly record struct Figures(decimal OnHand, decimal Reserved, decimal SetAside = 0)
+/// <summary>
+/// What is on the shelf, how much of it is promised to customers, and what was set aside and cannot be sold. Stopped is
+/// free by the records, but a count found less than was promised, so nobody may count on it.
+/// </summary>
+public readonly record struct Figures(decimal OnHand, decimal Reserved, decimal SetAside = 0, decimal Stopped = 0)
 {
-    public decimal Available => OnHand - Reserved;
+    public decimal Available => OnHand - Reserved - Stopped;
 }
 
 /// <summary>
@@ -181,6 +184,8 @@ public sealed partial class StockWork(TenantGate gate)
             var sources = await Sources.OfAsync(scope, document, cancel);
             var places = await scope.Db.Locations.AsNoTracking().Where(l => l.SiteId == document.SiteId && l.Kind != LocationKind.Transit || l.Id == document.PlaceId || l.Id == document.ToPlaceId).Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).ToDictionaryAsync(l => l.Id, cancel);
             var running = await scope.Db.Balances.AsNoTracking().Where(b => ids.Contains(b.SkuId) && places.Keys.Contains(b.LocationId)).ToDictionaryAsync(b => (b.SkuId, b.LocationId), b => new Figures(b.OnHand, b.Reserved), cancel);
+            foreach (var f in await scope.Db.Freezes.AsNoTracking().Where(f => f.EndedAt == null && ids.Contains(f.SkuId) && places.Keys.Contains(f.LocationId)).ToListAsync(cancel))
+                if (running.TryGetValue((f.SkuId, f.LocationId), out var stopped)) running[(f.SkuId, f.LocationId)] = stopped with { Stopped = stopped.OnHand - stopped.Reserved };
             var hidden = await Counts.HiddenAsync(scope, document.SiteId, cancel);
             var views = new List<DraftLine>();
             // Two packs of one item share one stock, so each line shows what is left after the lines above it.
@@ -191,7 +196,7 @@ public sealed partial class StockWork(TenantGate gate)
                 foreach (var change in WorkRules.Changes(document.Kind, line))
                 {
                     var here = running.GetValueOrDefault((line.SkuId, change.LocationId));
-                    running[(line.SkuId, change.LocationId)] = new(here.OnHand + change.Delta, here.Reserved + change.Reserved);
+                    running[(line.SkuId, change.LocationId)] = here with { OnHand = here.OnHand + change.Delta, Reserved = here.Reserved + change.Reserved };
                 }
                 var seen = !hidden.Contains(line.SkuId);
                 views.Add(new(line.Id, line.LineNo, items[line.SkuId], packs[line.SkuId].Single(p => p.Id == line.PackId), line.Entered, line.Quantity, line.Condition, places.GetValueOrDefault(line.LocationId), seen ? before : null, seen ? running.GetValueOrDefault(at) : null,
