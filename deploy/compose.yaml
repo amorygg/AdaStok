@@ -1,0 +1,74 @@
+# One AdaStok server: the app, its database, nightly encrypted backups and a proxy that takes care of https.
+#
+#   First time     ./setup.sh stok.example.com        makes the secrets. Then fill in the mail server in secrets/app.env.
+#   Start, update  docker compose up -d --build       migrates the database first and only then starts the new app.
+#   Every month    ./drill.sh                         restores the newest backup beside the running one and checks it.
+#   After a loss   ./restore.sh "2027-01-31 09:15+07" goes back to that moment. Asks before it changes anything.
+#   Look           docker compose logs -f app         docker compose run --rm app check
+#
+# Copy the folder secrets to another place. Without it no backup can be read. Send the backups to another place as well,
+# see secrets/db.env. A backup on the same disk is lost together with the disk.
+name: adastok
+services:
+  db:
+    image: adastok-db
+    build: { context: ., dockerfile: db/Dockerfile }
+    env_file: secrets/db.env
+    command: >
+      postgres -c archive_mode=on -c "archive_command=pgbackrest --stanza=adastok archive-push %p" -c archive_timeout=300
+      -c shared_buffers=256MB -c max_connections=100 -c log_min_duration_statement=2000
+    volumes: ["data:/var/lib/postgresql/data", "socket:/var/run/postgresql", "backups:/var/lib/pgbackrest"]
+    networks: [inside]
+    healthcheck: { test: ["CMD", "pg_isready", "-q", "-U", "postgres", "-d", "adastok"], interval: 5s, retries: 30 }
+    shm_size: 256mb
+    stop_grace_period: 1m
+    restart: unless-stopped
+
+  backup:
+    image: adastok-db
+    env_file: secrets/db.env
+    user: postgres
+    entrypoint: ["backup-loop"]
+    volumes: ["data:/var/lib/postgresql/data:ro", "socket:/var/run/postgresql", "backups:/var/lib/pgbackrest"]
+    networks: [inside]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  migrate:
+    image: adastok-app
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    env_file: secrets/owner.env
+    command: ["migrate"]
+    networks: [inside]
+    depends_on: { db: { condition: service_healthy } }
+
+  app:
+    image: adastok-app
+    env_file: secrets/app.env
+    environment:
+      PublicUrl: https://${ADASTOK_DOMAIN:?Run setup.sh first}
+      ReverseProxy: 172.30.94.0/24
+      KeyCertificate__Path: /keys/keys.pfx
+      Logging__Console__FormatterName: json
+    volumes: ["./secrets/keys:/keys:ro", "scratch:/tmp"]
+    networks: [inside]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck: { test: ["CMD", "dotnet", "AdaStok.Web.dll", "health"], interval: 30s, timeout: 10s, start_period: 20s, retries: 3 }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2
+    environment: { ADASTOK_DOMAIN: "${ADASTOK_DOMAIN}" }
+    ports: ["80:80", "443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+    networks: [inside]
+    depends_on: [app]
+    restart: unless-stopped
+
+networks:
+  inside: { ipam: { config: [{ subnet: 172.30.94.0/24 }] } }
+volumes: { data: {}, socket: {}, backups: {}, scratch: {}, certificates: {} }

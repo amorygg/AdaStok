@@ -3,3 +3,7 @@
 # Compiled output
 bin/
 obj/
+
+# Secrets of a server, made by deploy/setup.sh
+/deploy/secrets/
+/deploy/.env

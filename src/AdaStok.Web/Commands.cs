@@ -29,6 +29,10 @@ internal static class Commands
                 await using (var scope = Services().CreateAsyncScope())
                     Console.WriteLine($"{await scope.ServiceProvider.GetRequiredService<IdentityDb>().OutgoingMail.ExecuteDeleteAsync()} waiting messages removed.");
                 return await CheckAsync(Services());
+            case ["health", ..]:
+                // For the container, which has no other program that could ask.
+                using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) })
+                    return (await http.GetAsync("http://localhost:8080/health")).IsSuccessStatusCode ? 0 : 1;
             case ["close", var id, ..] when Guid.TryParse(id, out var tenant):
                 var closed = await Services().GetRequiredService<Departure>().CloseAsync(tenant);
                 Console.WriteLine(closed.Ok ? $"{closed.Value} is closed. Its data stays until you delete it." : "There is no business with this ID.");

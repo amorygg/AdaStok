@@ -1,0 +1,11 @@
+# Added to deploy/compose.yaml for the rehearsal: a mailbox instead of a mail server, with a certificate the app trusts.
+services:
+  mail:
+    image: axllent/mailpit
+    environment: { MP_SMTP_TLS_CERT: /tls/mail.crt, MP_SMTP_TLS_KEY: /tls/mail.key, MP_SMTP_AUTH_ACCEPT_ANY: "1", MP_SMTP_REQUIRE_STARTTLS: "1" }
+    volumes: ["${TLS_FOLDER}:/tls:ro"]
+    ports: ["127.0.0.1:8025:8025"]
+    networks: [inside]
+  app:
+    environment: { SSL_CERT_FILE: /tls/ca.crt }
+    volumes: ["${TLS_FOLDER}:/tls:ro"]

@@ -37,3 +37,11 @@ jobs:
             dotnet ef migrations has-pending-model-changes --context $context --project src/AdaStok.Infrastructure --startup-project src/AdaStok.Infrastructure --configuration Release --no-build
           done
       - run: dotnet test --project tests/AdaStok.Tests/AdaStok.Tests.csproj --no-build -c Release
+
+  # Runs the scripts in deploy on a clean Linux machine, with a real backup and a real restore.
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: bash tests/server/rehearse.sh
