@@ -1,0 +1,21 @@
+@* Asks for a site only when there is a choice. *@
+@if (Sites.Count == 1)
+{
+    <input type="hidden" name="Site" value="@Sites[0].Id" />
+}
+else
+{
+    <div class="field">
+        <label for="Site">@Label</label>
+        <select id="Site" name="Site" required>
+            <option value="">@L("Choose a site", "Pilih lokasi")</option>
+            @foreach (var site in Sites) { <option value="@site.Id" selected="@(site.Id == Chosen)">@site.Code · @site.Name</option> }
+        </select>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SiteView> Sites { get; set; } = [];
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public Guid? Chosen { get; set; }
+}

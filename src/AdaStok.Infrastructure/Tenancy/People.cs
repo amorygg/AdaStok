@@ -23,7 +23,7 @@ public sealed class People(TenantGate gate, TimeProvider clock)
             var db = scope.Db;
             var sites = await db.Sites.AsNoTracking().OrderBy(s => s.Code).Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel);
             SiteView? Site(Guid? id) => sites.FirstOrDefault(s => s.Id == id);
-            var members = await db.Memberships.AsNoTracking().OrderByDescending(m => m.Active).ThenBy(m => m.DisplayName).ToListAsync(cancel);
+            var members = await db.Memberships.AsNoTracking().Where(m => !m.Automatic).OrderByDescending(m => m.Active).ThenBy(m => m.DisplayName).ToListAsync(cancel);
             var assignments = await db.Assignments.AsNoTracking().Include(a => a.Role).Where(a => a.EndsAt == null).OrderBy(a => a.StartsAt).ToListAsync(cancel);
             var invitations = await db.Invitations.AsNoTracking().Include(i => i.Role)
                 .Where(i => i.AcceptedAt == null && i.RevokedAt == null).OrderBy(i => i.CreatedAt).ToListAsync(cancel);
@@ -110,7 +110,7 @@ public sealed class People(TenantGate gate, TimeProvider clock)
     public Task<Visit<bool>> SetActiveAsync(Caller caller, Guid tenantId, Guid memberId, bool active, CancellationToken cancel = default) =>
         gate.RunAsync<bool>(caller, tenantId, Needs.ToChange(Permissions.ManageMembers), async scope =>
         {
-            var member = await scope.Db.Memberships.SingleOrDefaultAsync(m => m.Id == memberId, cancel);
+            var member = await scope.Db.Memberships.SingleOrDefaultAsync(m => m.Id == memberId && !m.Automatic, cancel);
             if (member is null) return Error.NotFound;
             if (member.Active == active) return true;
             member.Active = active;
@@ -121,7 +121,7 @@ public sealed class People(TenantGate gate, TimeProvider clock)
     public Task<Visit<bool>> AssignAsync(Caller caller, Guid tenantId, Guid memberId, Guid roleId, Guid? siteId, CancellationToken cancel = default) =>
         gate.RunAsync<bool>(caller, tenantId, Needs.ToChange(Permissions.ManageMembers), async scope =>
         {
-            var member = await scope.Db.Memberships.SingleOrDefaultAsync(m => m.Id == memberId, cancel);
+            var member = await scope.Db.Memberships.SingleOrDefaultAsync(m => m.Id == memberId && !m.Automatic, cancel);
             if (member is null) return Error.NotFound;
             var (role, error) = await TargetAsync(scope, roleId, siteId, cancel);
             if (error is not null) return error;

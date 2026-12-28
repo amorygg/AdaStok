@@ -7,8 +7,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AdaStok.Infrastructure.Stock;
 
-internal sealed record StockChange(DocumentLine Line, decimal Delta);
-internal sealed record PositionState(Guid SkuId, Guid LocationId, decimal OnHand, long Version);
+/// <summary>One leg of a posting. Reserved changes what is promised to a customer and always names the reservation.</summary>
+internal sealed record StockChange(DocumentLine Line, decimal Delta, decimal Reserved = 0, Guid? HoldId = null, Guid? At = null)
+{
+    public Guid LocationId => At ?? Line.LocationId;
+}
+
+internal sealed record PositionState(Guid SkuId, Guid LocationId, decimal OnHand, decimal Reserved, long Version);
 
 /// <summary>The single write path for stock. Every feature that changes a quantity goes through <see cref="PostAsync"/>.</summary>
 internal static class Ledger
@@ -16,6 +21,7 @@ internal static class Ledger
     private static readonly Dictionary<DocumentKind, string> Prefixes = new()
     {
         [DocumentKind.Opening] = "OPN", [DocumentKind.Receipt] = "IN", [DocumentKind.Issue] = "OUT", [DocumentKind.Adjustment] = "ADJ", [DocumentKind.Reversal] = "REV",
+        [DocumentKind.Hold] = "RSV", [DocumentKind.Unhold] = "RLS",
     };
 
     public static bool LooksLikeNumber(string text) => text.ToUpperInvariant().Split('-') is [var prefix, var digits] && Prefixes.ContainsValue(prefix) && digits.Length > 0 && digits.All(char.IsAsciiDigit);
@@ -54,33 +60,51 @@ internal static class Ledger
     {
         var distinct = positions.Distinct().ToList();
         return scope.Db.Database.SqlQuery<PositionState>($"""
-            SELECT sku_id AS "SkuId", location_id AS "LocationId", on_hand AS "OnHand", version AS "Version"
+            SELECT sku_id AS "SkuId", location_id AS "LocationId", on_hand AS "OnHand", reserved AS "Reserved", version AS "Version"
             FROM adastok.lock_positions({distinct.Select(p => p.Sku).ToArray()}, {distinct.Select(p => p.Location).ToArray()})
             """).ToListAsync(cancel);
     }
 
     /// <summary>
     /// Posts all changes or none. Lines for the same position are added up first, so a repeated item cannot spend
-    /// the same stock twice. The database refuses a negative balance even if this check were wrong.
+    /// the same stock twice. What is reserved for a customer cannot leave without their reservation. The database
+    /// refuses both even if this check were wrong.
     /// </summary>
     public static async Task<Outcome<Posting>> PostAsync(TenantScope scope, Document document, Guid commandKey, IReadOnlyList<StockChange> changes, Guid? reverses, CancellationToken cancel)
     {
-        var totals = changes.Where(c => c.Delta != 0).GroupBy(c => (c.Line.SkuId, c.Line.LocationId)).ToDictionary(g => g.Key, g => g.Sum(c => c.Delta));
-        var states = await LockAsync(scope, totals.Keys, cancel);
-        var short_ = states.Where(s => s.OnHand + totals[(s.SkuId, s.LocationId)] < 0).Select(s => s.SkuId).ToList();
-        if (short_.Count > 0) return Error.Conflict("not_enough", names: await scope.Db.Skus.Where(s => short_.Contains(s.Id)).OrderBy(s => s.CodeKey).Select(s => s.Code).Take(10).ToListAsync(cancel));
+        var real = changes.Where(c => c.Delta != 0 || c.Reserved != 0).ToList();
+        var totals = real.GroupBy(c => (c.Line.SkuId, c.LocationId)).ToDictionary(g => g.Key, g => (OnHand: g.Sum(c => c.Delta), Reserved: g.Sum(c => c.Reserved)));
+        var states = (await LockAsync(scope, totals.Keys, cancel))
+            .Select(s => (s.SkuId, OnHand: s.OnHand + totals[(s.SkuId, s.LocationId)].OnHand, Reserved: s.Reserved + totals[(s.SkuId, s.LocationId)].Reserved)).ToList();
+        if (await ChangedHoldAsync(scope, real, cancel) is { } changed) return changed;
+        if (states.Where(s => s.OnHand < 0).Select(s => s.SkuId).ToList() is { Count: > 0 } missing) return Error.Conflict("not_enough", names: await CodesAsync(scope, missing, cancel));
+        if (states.Where(s => s.OnHand < s.Reserved).Select(s => s.SkuId).ToList() is { Count: > 0 } promised) return Error.Conflict("only_reserved_left", names: await CodesAsync(scope, promised, cancel));
 
         var posting = new Posting { TenantId = scope.TenantId, Id = Guid.CreateVersion7(), DocumentId = document.Id, CommandKey = commandKey, ActorId = scope.Member.Id, ReversesId = reverses };
         scope.Db.Postings.Add(posting);
         // Saved first, so the posting time is taken after the locks and follows the order of versions.
         await scope.Db.SaveChangesAsync(cancel);
-        scope.Db.Movements.AddRange(changes.Where(c => c.Delta != 0).OrderBy(c => c.Line.LineNo).Select(c => new Movement
+        scope.Db.Movements.AddRange(real.OrderBy(c => c.Line.LineNo).ThenBy(c => c.Delta).Select(c => new Movement
         {
-            TenantId = scope.TenantId, PostingId = posting.Id, LineId = c.Line.Id, SkuId = c.Line.SkuId, LocationId = c.Line.LocationId, Delta = c.Delta,
+            TenantId = scope.TenantId, PostingId = posting.Id, LineId = c.Line.Id, SkuId = c.Line.SkuId, LocationId = c.LocationId, Delta = c.Delta, ReservedDelta = c.Reserved, HoldId = c.HoldId,
         }));
         document.State = DocumentState.Posted;
         return posting;
     }
+
+    /// <summary>Read after the positions are locked, because a reservation only changes together with its position.</summary>
+    private static async Task<Error?> ChangedHoldAsync(TenantScope scope, IReadOnlyList<StockChange> changes, CancellationToken cancel)
+    {
+        var used = changes.Where(c => c.HoldId is not null).GroupBy(c => c.HoldId!.Value).ToDictionary(g => g.Key, g => g.Sum(c => c.Reserved));
+        if (used.Count == 0) return null;
+        // A reservation that this posting creates is not in the database yet, so it is not found here.
+        var holds = await scope.Db.Holds.AsNoTracking().Where(h => used.Keys.Contains(h.Id)).Select(h => new { h.Id, h.Remaining, h.Quantity, h.Sku.Code }).ToListAsync(cancel);
+        var wrong = holds.Where(h => h.Remaining + used[h.Id] < 0 || h.Remaining + used[h.Id] > h.Quantity).Select(h => h.Code).Distinct().Order(StringComparer.Ordinal).ToList();
+        return wrong.Count > 0 ? Error.Conflict("hold_changed", names: wrong) : null;
+    }
+
+    public static Task<List<string>> CodesAsync(TenantScope scope, IReadOnlyCollection<Guid> skuIds, CancellationToken cancel) =>
+        scope.Db.Skus.Where(s => skuIds.Contains(s.Id)).OrderBy(s => s.CodeKey).Select(s => s.Code).Take(10).ToListAsync(cancel);
 
     public static async Task<Document> NewDocumentAsync(TenantScope scope, DocumentKind kind, Guid siteId, DateOnly occurredOn, CancellationToken cancel)
     {
@@ -93,10 +117,10 @@ internal static class Ledger
         return document;
     }
 
-    public static DocumentLine NewLine(TenantScope scope, Document document, int lineNo, Guid skuId, Guid packId, decimal factor, Guid locationId, decimal? entered) => new()
+    public static DocumentLine NewLine(TenantScope scope, Document document, int lineNo, Guid skuId, Guid packId, decimal factor, Guid locationId, decimal? entered, Guid? holdId = null) => new()
     {
         TenantId = scope.TenantId, Id = Guid.CreateVersion7(), DocumentId = document.Id, LineNo = lineNo, SkuId = skuId, PackId = packId, Factor = factor,
-        LocationId = locationId, Entered = entered, Quantity = entered * factor,
+        LocationId = locationId, Entered = entered, Quantity = entered * factor, HoldId = holdId,
     };
 
     public static Task<Guid> SellableAsync(TenantDb db, Guid siteId, CancellationToken cancel) =>
@@ -104,6 +128,13 @@ internal static class Ledger
 
     public static DateOnly Today(TenantScope scope) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(scope.Now, Zone(scope)).DateTime);
     public static TimeZoneInfo Zone(TenantScope scope) => TimeZoneInfo.FindSystemTimeZoneById(scope.Settings.TimeZone);
+
+    /// <summary>Midnight after this day at the business, as a point in time.</summary>
+    public static DateTimeOffset EndOf(TenantScope scope, DateOnly day)
+    {
+        var midnight = day.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        return new DateTimeOffset(midnight, Zone(scope).GetUtcOffset(midnight)).ToUniversalTime();
+    }
 
     public static Location NewSellable(Guid tenantId, Guid siteId) => new() { TenantId = tenantId, Id = Guid.CreateVersion7(), SiteId = siteId, Code = "MAIN", Kind = LocationKind.Sellable };
 }

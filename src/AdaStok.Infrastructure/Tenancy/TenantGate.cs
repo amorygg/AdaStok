@@ -129,6 +129,30 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
         }, cancel);
     }
 
+    /// <summary>
+    /// Work that runs on time without a person. It acts as AdaStok itself, which holds no role and cannot sign in, so
+    /// the history never blames a member for something they did not do.
+    /// </summary>
+    internal Task<Outcome<T>> AutomaticallyAsync<T>(Guid tenantId, Func<TenantScope, Task<Outcome<T>>> work, CancellationToken cancel) =>
+        InBusinessAsync<T>(tenantId, false, async (db, business) =>
+        {
+            if (business.Status is BusinessStatus.Suspended or BusinessStatus.Closed) return Error.NotFound;
+            var now = clock.GetUtcNow();
+            var self = await db.Memberships.SingleOrDefaultAsync(m => m.Automatic, cancel);
+            if (self is null)
+            {
+                db.Memberships.Add(self = new Membership { TenantId = tenantId, Id = Guid.CreateVersion7(), DisplayName = "AdaStok", Email = "", Active = false, Automatic = true, JoinedAt = now });
+                await db.SaveChangesAsync(cancel);
+            }
+            return await work(new TenantScope(db, business, self, [], await CurrentSettingsAsync(db, cancel), now));
+        }, cancel);
+
+    internal async Task<IReadOnlyList<Guid>> WithExpiredHoldsAsync(CancellationToken cancel)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancel);
+        return await db.Database.SqlQuery<Guid>($"SELECT adastok.businesses_with_expired_holds({clock.GetUtcNow()}) AS \"Value\"").ToListAsync(cancel);
+    }
+
     internal async Task<Outcome<T>> CreateBusinessAsync<T>(Guid tenantId, Func<TenantDb, Task<Outcome<T>>> work, CancellationToken cancel) =>
         await RetryAsync(async db =>
         {

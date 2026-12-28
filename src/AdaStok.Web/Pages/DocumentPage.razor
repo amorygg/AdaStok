@@ -23,10 +23,12 @@
             <div><dt>@L("Checked by", "Diperiksa oleh")</dt><dd>@if (View.CountId is { } count) { <a href="/b/@Shell.TenantId/counts/@count/review">@L("See the count", "Lihat hitungannya")</a> } else { @L("Direct owner correction. Nobody else checked it.", "Koreksi langsung oleh pemilik. Tidak ada orang lain yang memeriksanya.") }</dd></div>
         }
         @if (View.Supplier is not null) { <div><dt>@L("From", "Dari")</dt><dd>@View.Supplier, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")</dd></div> }
+        @if (View.Party is not null) { <div><dt>@L("Customer", "Pelanggan")</dt><dd>@View.Party</dd></div> }
+        @if (View.Parent is { } parent) { <div><dt>@L("Belongs to", "Bagian dari")</dt><dd><a href="@Url(parent)">@Lang.Kind(parent.Kind) @parent.Number</a></dd></div> }
         @if (View.Cancels is { } cancelled) { <div><dt>@L("Cancels", "Membatalkan")</dt><dd><a href="@Url(cancelled)">@Lang.Kind(cancelled.Kind) @cancelled.Number</a></dd></div> }
         @if (View.Replaces is { } old) { <div><dt>@L("Replaces", "Menggantikan")</dt><dd><a href="@Url(old)">@old.Number</a></dd></div> }
         @if (View.SeparateReason is not null) { <div><dt>@L("Why it is a separate delivery", "Mengapa ini kiriman terpisah")</dt><dd>@View.SeparateReason</dd></div> }
-        @if (View.Reason is not null) { <div><dt>@L("Reason or source", "Alasan atau sumber")</dt><dd>@(View.Kind == DocumentKind.Issue ? IssueReason(View.Reason) : View.Reason)@(View.Note is null ? "" : $". {View.Note}")</dd></div> }
+        @if (View.Reason is not null) { <div><dt>@L("Reason or source", "Alasan atau sumber")</dt><dd>@WorkText.Reason(View.Kind, View.Reason)@(View.Note is null ? "" : $". {View.Note}")</dd></div> }
     </dl>
     <table>
         <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered as", "Ditulis sebagai")</th><th scope="col">@L("Change in stock", "Perubahan stok")</th><th scope="col">@L("Left", "Sisa")</th></tr></thead>
@@ -35,8 +37,8 @@
             {
                 <tr>
                     <th scope="row"><a href="/b/@Shell.TenantId/stock/@line.Item.Id?site=@View.Site.Id">@ItemLine.Name(line.Item)</a> <span class="hint">@line.Item.Code</span></th>
-                    <td data-label="@L("Entered as", "Ditulis sebagai")">@(line.Entered is { } entered ? Entry(entered, line) : "")</td>
-                    <td data-label="@L("Change in stock", "Perubahan stok")"><strong>@(line.Change is { } change ? $"{Signed(change, Shell.Locale)} {Unit(line.Item.BaseUnit, Math.Abs(change))}" : L("None", "Tidak ada"))</strong></td>
+                    <td data-label="@L("Entered as", "Ditulis sebagai")">@(line.Entered is { } entered ? WorkText.Entry(entered, line.Pack, line.Factor, line.Item, Shell.Locale) : "")</td>
+                    <td data-label="@L("Change in stock", "Perubahan stok")"><strong>@(line.Change is { } change && change != 0 ? $"{Signed(change, Shell.Locale)} {Unit(line.Item.BaseUnit, Math.Abs(change))}" : L("None", "Tidak ada"))</strong>@if (line.Reserved != 0) { <span class="hint">@Signed(line.Reserved, Shell.Locale) @L("reserved", "dipesan")</span> }</td>
                     <td data-label="@L("Left", "Sisa")">@(line.After is { } after ? Numbers.Format(after, Shell.Locale) : "")</td>
                 </tr>
             }
@@ -69,7 +71,4 @@
     [Parameter] public Error? Error { get; set; }
 
     private string Url(DocumentLink link) => $"/b/{Shell.TenantId}/documents/{link.Id}";
-
-    private string Entry(decimal entered, DocumentLineView line) => line.Pack.IsBase ? Quantity(entered, line.Item.BaseUnit, Shell.Locale)
-        : $"{Numbers.Format(entered, Shell.Locale)} {line.Pack.Label} × {Numbers.Format(line.Factor, Shell.Locale)}";
 }

@@ -130,7 +130,7 @@ main > *, fieldset, .grow { min-width: 0; }
 }
 .tabs a:hover { text-decoration: underline; }
 .tabs a:active { background: var(--rule); }
-.tabs a[aria-current] { border-top-color: var(--action); font-weight: 700; }
+.tabs a[aria-current], .tabs .here a { border-top-color: var(--action); font-weight: 700; }
 
 /* Bin label: the site code on every screen */
 .bin {
@@ -308,7 +308,7 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
   .tabs ul { max-width: 58rem; margin: 0 auto; }
   .tabs li { flex: 0 0 auto; }
   .tabs a { min-height: 48px; padding: 0.25rem 1rem; border-top: 0; border-bottom: 4px solid transparent; }
-  .tabs a[aria-current] { border-bottom-color: var(--action); }
+  .tabs a[aria-current], .tabs .here a { border-bottom-color: var(--action); }
   main { padding: 2rem 1.5rem 4rem; }
   h1 { font-size: 2rem; }
   .pair, .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
@@ -327,15 +327,15 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
 /* Desktop: the tools leave the second row and sit beside the bin label */
 @media (min-width: 64rem) {
   .top { padding: 0.5rem 1.5rem; }
-  /* Ten destinations fit in one row only here. Below this width the management pages stay behind More. */
+  /* All stock work fits in one row only here. Below this width part of it stays behind More. */
   .tabs .wide { display: flex; }
-  .tabs .phone { display: none; }
+  .tabs .here a:not([aria-current]) { border-bottom-color: transparent; font-weight: 400; }
   .tools { margin-left: auto; }
   .tabs a:first-child { margin-left: 0; }
 }
 
 @media (forced-colors: active) {
-  .tabs a[aria-current] { border-color: Highlight; }
+  .tabs a[aria-current], .tabs .here a { border-color: Highlight; }
 }
 
 /* Labels are sized in millimeters. A bar is 0.375 mm, exactly three dots on a common 203 dpi label printer. */

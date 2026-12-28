@@ -16,7 +16,7 @@ public sealed class StockWorkTests(TestDatabase db)
         var receipt = await ReceiveAsync(shop, "S-1", ("AA-01", 12, "3"));
         var issue = await IssueAsync(shop, ("AA-01", 1, "5"));
         var stock = await shop.StockAsync("AA-01");
-        Assert.Equal(31, stock.OnHand);
+        Assert.Equal(31, stock.Stock!.Value.OnHand);
         Assert.Equal([(-5m, 31m, issue), (36m, 36m, receipt)], stock.Movements.Select(m => (m.Change, m.After, m.DocumentId)));
         var document = (await db.Stock.DocumentAsync(shop.Owner.Caller, shop.Id, receipt)).Result.Value;
         Assert.Equal(("Toko Sumber", "S-1", 3m, 12m, 36m), (document.Supplier, document.SlipNo, document.Lines[0].Entered, document.Lines[0].Factor, document.Lines[0].Change));
@@ -58,7 +58,7 @@ public sealed class StockWorkTests(TestDatabase db)
         var shop = await ShopAsync(0);
         var draft = await DraftAsync(shop, "S-1", ("AA-01", 12, "3"));
         var reviewed = await ViewAsync(shop, draft);
-        Assert.Equal((0m, 36m), (reviewed.Lines[0].OnHand, reviewed.Lines[0].After));
+        Assert.Equal((0m, 36m), (reviewed.Lines[0].Before!.Value.OnHand, reviewed.Lines[0].After!.Value.OnHand));
         await OkAsync(db.Work.SetQuantitiesAsync(shop.Owner.Caller, shop.Id, draft, new Dictionary<Guid, string> { [reviewed.Lines[0].Id] = "4" }));
         Expect.Fails(await db.Work.ConfirmAsync(shop.Owner.Caller, shop.Id, draft, reviewed.Version, Guid.NewGuid()), "work_changed");
         Assert.Equal(0, await shop.OnHandAsync("AA-01"));
@@ -84,7 +84,7 @@ public sealed class StockWorkTests(TestDatabase db)
         var shop = await ShopAsync(20);
         var draft = await DraftIssueAsync(shop, ("AA-01", 12, "1"), ("AA-01", 1, "9"));
         var view = await ViewAsync(shop, draft);
-        Assert.Equal([(20m, 8m), (8m, -1m)], view.Lines.Select(l => (l.OnHand!.Value, l.After!.Value)));
+        Assert.Equal([(20m, 8m), (8m, -1m)], view.Lines.Select(l => (l.Before!.Value.OnHand, l.After!.Value.OnHand)));
         Assert.True(view.NotEnough);
         var refused = await db.Work.ConfirmAsync(shop.Owner.Caller, shop.Id, draft, view.Version, Guid.NewGuid());
         Expect.Fails(refused, "not_enough");

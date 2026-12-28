@@ -14,7 +14,7 @@ public sealed class Location : TenantRow
     public LocationKind Kind { get; set; }
 }
 
-public enum DocumentKind { Opening, Receipt, Issue, Adjustment, Reversal }
+public enum DocumentKind { Opening, Receipt, Issue, Adjustment, Reversal, Hold, Unhold }
 public enum DocumentState { Draft, Posted, Void }
 
 public sealed class Document : TenantRow
@@ -44,6 +44,12 @@ public sealed class Document : TenantRow
     public Guid AssignedToId { get; set; }
     public bool ScanAddsOne { get; set; }
     public Guid? LastScanKey { get; set; }
+    /// <summary>The customer or their reference, in the shop's own words.</summary>
+    public string? Party { get; set; }
+    /// <summary>The last day a reservation is kept.</summary>
+    public DateOnly? DueOn { get; set; }
+    /// <summary>The document this one continues, for example the reservation that goods are handed over from.</summary>
+    public Guid? ParentId { get; set; }
     public int Version { get; set; } = 1;
     public Membership CreatedBy { get; set; } = null!;
     public Membership AssignedTo { get; set; } = null!;
@@ -81,6 +87,8 @@ public sealed class DocumentLine : TenantRow
     public decimal Factor { get; set; }
     public decimal? Quantity { get; set; }
     public bool Removed { get; set; }
+    /// <summary>The reservation this line takes goods from, or gives back.</summary>
+    public Guid? HoldId { get; set; }
     public Pack Pack { get; set; } = null!;
     public Sku Sku { get; set; } = null!;
 }
@@ -99,6 +107,25 @@ public sealed class Posting : TenantRow
     public Membership Actor { get; set; } = null!;
 }
 
+/// <summary>
+/// Goods kept for one customer at one place, with the ID of the line that reserved them. Remaining is written only by
+/// the trigger on movements, so a reservation and its history cannot disagree without the ledger check noticing.
+/// </summary>
+public sealed class Hold : TenantRow
+{
+    public Guid Id { get; set; }
+    public Guid DocumentId { get; set; }
+    public Guid SkuId { get; set; }
+    public Guid LocationId { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal Remaining { get; set; }
+    /// <summary>From this moment the goods are free again. It takes effect when the release is saved.</summary>
+    public DateTimeOffset ExpiresAt { get; set; }
+    public Document Document { get; set; } = null!;
+    public Sku Sku { get; set; } = null!;
+    public Location Location { get; set; } = null!;
+}
+
 /// <summary>Inserting a movement is the only way stock changes. A trigger fills in the balance it leaves behind.</summary>
 public sealed class Movement : TenantRow
 {
@@ -110,6 +137,9 @@ public sealed class Movement : TenantRow
     public decimal Delta { get; set; }
     public decimal BalanceAfter { get; set; }
     public long BalanceVersion { get; set; }
+    public decimal ReservedDelta { get; set; }
+    public decimal ReservedAfter { get; set; }
+    public Guid? HoldId { get; set; }
     public Posting Posting { get; set; } = null!;
     public Location Location { get; set; } = null!;
 }
@@ -119,6 +149,7 @@ public sealed class Balance : TenantRow
     public Guid SkuId { get; set; }
     public Guid LocationId { get; set; }
     public decimal OnHand { get; set; }
+    public decimal Reserved { get; set; }
     public long Version { get; set; }
     public Location Location { get; set; } = null!;
 }
@@ -133,11 +164,11 @@ public sealed class CommandReceipt : TenantRow
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-/// <summary>A position whose balance and history disagree. A healthy ledger has none.</summary>
+/// <summary>A balance, a reservation or a pair of movements that its history does not explain. A healthy ledger has none.</summary>
 public sealed class LedgerMismatch
 {
+    public required string Kind { get; set; }
     public Guid SkuId { get; set; }
-    public Guid LocationId { get; set; }
-    public decimal? OnHand { get; set; }
-    public decimal? Moved { get; set; }
+    /// <summary>The reservation or document that does not add up. Empty when the balance itself is wrong.</summary>
+    public Guid? DocumentId { get; set; }
 }

@@ -1,8 +1,25 @@
 <Frame Shell="Shell" Site="View.Site" Title="@ItemLine.Name(View.Item)">
     <section class="tray" role="status">
-        <h2>@(View.OnHand is { } amount ? $"{Quantity(amount, View.Item.BaseUnit, Shell.Locale)} {L("available", "siap jual")}" : L("Hidden while you count this item", "Disembunyikan selama Anda menghitung barang ini"))</h2>
+        <h2>@(View.Stock is { } stock ? $"{Quantity(stock.Available, View.Item.BaseUnit, Shell.Locale)} {L("available", "siap jual")}" : L("Hidden while you count this item", "Disembunyikan selama Anda menghitung barang ini"))</h2>
+        @if (View.Stock is { } here && WorkText.Shelf(here, View.Item.BaseUnit, Shell.Locale) is { } shelf) { <p>@shelf.</p> }
         <p>@View.Item.Code, @View.Site.Name@(Boxes() is { } boxes ? $". {L("That is", "Itu sama dengan")} {boxes}." : ".")</p>
     </section>
+    @if (View.Reservations.Count > 0)
+    {
+        <h2>@L("Reserved for customers", "Dipesan pelanggan")</h2>
+        <ul class="rows">
+            @foreach (var row in View.Reservations)
+            {
+                <li>
+                    <div class="grow">
+                        @if (Shell.Modules.Contains(Modules.Reservations)) { <a href="/b/@Shell.TenantId/reservations/@row.Id">@ReservationsPage.Who(row.Party)</a> } else { <span>@ReservationsPage.Who(row.Party)</span> }
+                        <p class="hint">@row.Number · @(row.Late ? L("last day passed", "hari terakhir lewat") : L($"until {Day(row.Until)}", $"sampai {Day(row.Until)}"))</p>
+                    </div>
+                    <strong>@Quantity(row.Items.Sum(i => i.Remaining), View.Item.BaseUnit, Shell.Locale)</strong>
+                </li>
+            }
+        </ul>
+    }
     @if (View.Sites.Count > 1)
     {
         <h2>@L("At each site", "Di setiap lokasi")</h2>
@@ -12,13 +29,13 @@
                 <li>
                     <span class="bin code">@other.Site.Code</span>
                     <span class="grow">@if (other.Site.Id == View.Site.Id) { <strong>@other.Site.Name</strong> } else { <a href="@Url?site=@other.Site.Id">@other.Site.Name</a> }</span>
-                    <strong>@(other.OnHand is { } there ? Quantity(there, View.Item.BaseUnit, Shell.Locale) : L("Hidden", "Disembunyikan"))</strong>
+                    <strong>@(other.Stock is { } there ? Quantity(there.Available, View.Item.BaseUnit, Shell.Locale) : L("Hidden", "Disembunyikan"))</strong>
                 </li>
             }
         </ul>
     }
     <h2>@L("Why this number", "Asal angka ini")</h2>
-    @if (View.OnHand is null)
+    @if (View.Stock is null)
     {
         <p>@L("The history appears again after you hand in the count.", "Riwayat muncul lagi setelah Anda menyerahkan hitungan.")</p>
     }
@@ -34,9 +51,9 @@
                 @foreach (var m in View.Movements)
                 {
                     <tr>
-                        <th scope="row"><a href="/b/@Shell.TenantId/documents/@m.DocumentId">@Lang.Kind(m.Kind) @m.Number</a> @if (m.Reason is not null) { <span class="hint">@(m.Kind == DocumentKind.Issue ? IssueReason(m.Reason) : m.Reason)</span> }</th>
-                        <td data-label="@L("Change", "Perubahan")"><strong>@Signed(m.Change, Shell.Locale)</strong></td>
-                        <td data-label="@L("Left", "Sisa")">@Numbers.Format(m.After, Shell.Locale)</td>
+                        <th scope="row"><a href="/b/@Shell.TenantId/documents/@m.DocumentId">@Lang.Kind(m.Kind) @m.Number</a> @if (m.Reason is not null) { <span class="hint">@WorkText.Reason(m.Kind, m.Reason)</span> }</th>
+                        <td data-label="@L("Change", "Perubahan")"><strong>@(m.Change != 0 ? Signed(m.Change, Shell.Locale) : Held(m.Reserved))</strong>@if (m.Change != 0 && m.Reserved != 0) { <span class="hint">@Held(m.Reserved)</span> }</td>
+                        <td data-label="@L("Left", "Sisa")">@Numbers.Format(m.After, Shell.Locale)@if (m.ReservedAfter != 0) { <span class="hint">@Numbers.Format(m.ReservedAfter, Shell.Locale) @L("reserved", "dipesan")</span> }</td>
                         <td data-label="@L("Who and when", "Siapa dan kapan")">@m.Actor, @At(m.At, Shell.TimeZone)</td>
                     </tr>
                 }
@@ -81,12 +98,13 @@
     [Parameter] public string? Reason { get; set; }
 
     private string Url => $"/b/{Shell.TenantId}/stock/{View.Item.Id}";
+    private string Held(decimal change) => $"{Signed(change, Shell.Locale)} {L("reserved", "dipesan")}";
 
     /// <summary>The same quantity in boxes and loose units, using the scanned pack or the largest current one.</summary>
     private string? Boxes()
     {
         var pack = View.Packs.FirstOrDefault(p => p.Id == Pack && !p.IsBase) ?? View.Packs.Where(p => !p.IsBase && p.RetiredAt is null).MaxBy(p => p.Factor);
-        if (pack is null || View.OnHand is not { } amount || amount < pack.Factor) return null;
+        if (pack is null || View.Stock is not { Available: var amount } || amount < pack.Factor) return null;
         var whole = decimal.Floor(amount / pack.Factor);
         var loose = amount - whole * pack.Factor;
         var text = $"{Numbers.Format(whole, Shell.Locale)} {pack.Label} ({Quantity(pack.Factor, View.Item.BaseUnit, Shell.Locale)})";

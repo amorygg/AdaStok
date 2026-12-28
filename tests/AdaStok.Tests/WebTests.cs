@@ -829,6 +829,66 @@ public sealed class WorkPageTests(TestDatabase db)
         Assert.Contains("+7 pieces", ani.Text);
     }
 
+    [Fact]
+    public async Task Goods_are_kept_for_a_customer_handed_over_in_part_and_given_back()
+    {
+        var (ani, business) = await ShopAsync("Toko Pesanan");
+        await TurnOnAsync(ani, business, "reservations");
+        await ani.GoAsync(business + "/stock?find=001200");
+        await ani.SubmitAsync(ani.Path.Split('?')[0] + "/correct", ("Counted", "10"), ("Reason", "Opening"));
+
+        await ani.GoAsync(business + "/reservations");
+        await ani.SubmitAsync(business + "/reservations", ("Party", "Bu Rina"));
+        var draft = ani.Path;
+        await ani.SubmitAsync(draft + "/scan", ("Text", "aa-01"));
+        await ani.SubmitAsync(draft + "/lines", ("Pack", ani.Page.QuerySelector(".offers button")!.GetAttribute("value")!));
+        await ani.SubmitAsync(draft + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "6"), ("Next", "review"));
+        Assert.Contains("6 pieces reserved", ani.Text);
+        Assert.Contains("10 to 4", ani.Text);
+        Assert.Equal("Reserve 6 pieces", ani.Page.QuerySelector("main button.primary")!.TextContent);
+        await ani.SubmitAsync(draft + "/confirm");
+        Assert.Equal("Bu Rina", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        var hold = ani.Path.Split('?')[0];
+
+        await ani.GoAsync(business + "/stock");
+        Assert.Equal("4 pieces", ani.Page.QuerySelector(".stock td strong")!.TextContent);
+        Assert.Contains("10 pieces on the shelf, 6 reserved", ani.Text);
+        await ani.ClickAsync("Baterai AA");
+        Assert.Equal("4 pieces available", ani.Page.QuerySelector(".tray h2")!.TextContent);
+        await ani.ClickAsync("Bu Rina");
+        Assert.Equal(hold, ani.Path);
+
+        await ani.SubmitAsync(hold + "/hand-over");
+        Assert.Contains("6 pieces left on the reservation", ani.Text);
+        var handOver = ani.Path;
+        await ani.SubmitAsync(handOver + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "7"), ("Next", "review"));
+        Assert.Contains("This is more than is left", ani.Text);
+        await ani.ClickAsync("Edit quantities");
+        await ani.SubmitAsync(handOver + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "2"), ("Next", "review"));
+        await ani.SubmitAsync(handOver + "/confirm");
+        await ani.ClickAsync("Reservation RSV-0001");
+
+        var amount = ani.Page.QuerySelector($"form[action='{hold}/release'] input[name^='q-']")!;
+        Assert.Equal("4", amount.GetAttribute("value"));
+        await ani.SubmitAsync(hold + "/release", (amount.GetAttribute("name")!, "satu"), ("ReleaseReason", "Changed her mind"));
+        Assert.Contains("Write the number as", ani.Text);
+        await ani.SubmitAsync(hold + "/release", (amount.GetAttribute("name")!, "4"), ("ReleaseReason", "Changed her mind"));
+        Assert.Contains("These goods are available again.", ani.Text);
+        Assert.Contains("Nothing is kept anymore.", ani.Text);
+        Assert.Null(ani.Page.QuerySelector($"form[action='{hold}/hand-over']"));
+        await ani.GoAsync(business + "/stock/check");
+        Assert.Contains("item positions agree", ani.Text);
+    }
+
+    private static async Task TurnOnAsync(Browser browser, string business, params string[] modules)
+    {
+        await browser.GoAsync(business + "/settings");
+        var on = browser.Page.QuerySelectorAll("input[name=Module]").Where(i => i.HasAttribute("checked")).Select(i => i.GetAttribute("value")!).Union(modules);
+        await browser.SubmitAsync(business + "/settings/preview", [.. on.Select(m => ("Module", m))]);
+        await browser.SubmitAsync(business + "/settings/publish");
+        Assert.Contains("Settings published.", browser.Text);
+    }
+
     private async Task<(Browser, string)> ShopAsync(string name)
     {
         var (ani, business) = await app.OwnerAsync("Ani", name);

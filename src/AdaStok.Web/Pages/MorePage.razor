@@ -1,9 +1,16 @@
 <Frame Shell="Shell" Title="@L("More", "Lainnya")">
+    @if (Frame.Work(Shell).Any())
+    {
+        <h2>@L("Stock", "Stok")</h2>
+        <ul class="links">@foreach (var (path, label) in Frame.Work(Shell)) { <li><a href="/b/@Shell.TenantId/@path">@label</a></li> }</ul>
+    }
+    @if (Frame.Management(Shell).Any())
+    {
+        <h2>@L("Business", "Usaha")</h2>
+        <ul class="links">@foreach (var (path, label) in Frame.Management(Shell)) { <li><a href="/b/@Shell.TenantId/@path">@label</a></li> }</ul>
+    }
+    <h2>@L("You", "Anda")</h2>
     <ul class="links">
-        @foreach (var (path, label) in Frame.Management(Shell))
-        {
-            <li><a href="/b/@Shell.TenantId/@path">@label</a></li>
-        }
         <li><a href="/account">@L("Your account and language", "Akun dan bahasa Anda")</a></li>
         <li><a href="/businesses">@L("Switch business", "Ganti usaha")</a></li>
     </ul>

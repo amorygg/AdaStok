@@ -1,4 +1,5 @@
 using AdaStok.Core;
+using AdaStok.Core.Settings;
 using AdaStok.Infrastructure.Stock;
 using AdaStok.Infrastructure.Tenancy;
 using AdaStok.Web.Pages;
@@ -41,6 +42,9 @@ internal static class StockPages
     internal static async Task<IResult> DocumentAsync(Guid tenant, Guid document, HttpContext http, StockViews stock, CancellationToken cancel, string? done = null, Error? error = null)
     {
         var visit = await stock.DocumentAsync(http.User.Caller(), tenant, document, cancel);
+        // A reservation keeps changing after it is saved, so it has a page of its own that every link leads to.
+        if (error is null && visit is { Shell: { } shell, Result: { Ok: true, Value: { Kind: DocumentKind.Hold, State: DocumentState.Posted } } } && shell.Modules.Contains(Modules.Reservations))
+            return Results.LocalRedirect($"/b/{tenant}/reservations/{document}{(done is null ? "" : $"?done={(done == "work_saved" ? "hold_saved" : done)}")}");
         return Reply.Show(http, visit, view => Reply.Page<DocumentPage>(new { visit.Shell, View = view, Done = done, Error = error }, error is null ? 200 : Reply.StatusOf(error)));
     }
 }

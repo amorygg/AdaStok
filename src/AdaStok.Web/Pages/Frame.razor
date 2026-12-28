@@ -25,12 +25,12 @@
         {
             <li><a href="@Url(path)" aria-current="@(IsHere(path) ? "page" : null)">@label</a></li>
         }
-        @foreach (var (path, label) in Management(Shell))
+        @foreach (var (path, label) in Work(Shell))
         {
             <li class="wide"><a href="@Url(path)" aria-current="@(IsHere(path) ? "page" : null)">@label</a></li>
         }
-        @* A phone keeps daily work at the thumb and puts the rest behind one labelled tab. *@
-        <li class="phone"><a href="@Url("more")" aria-current="@(IsHere("more") || Management(Shell).Any(m => IsHere(m.Path)) ? "page" : null)">@L("More", "Lainnya")</a></li>
+        @* A phone keeps daily work at the thumb. The rest is behind one labelled tab, and running the business is there on every screen. *@
+        <li class="@(Work(Shell).Any(m => IsHere(m.Path)) ? "here" : null)"><a href="@Url("more")" aria-current="@(IsHere("more") || Management(Shell).Any(m => IsHere(m.Path)) ? "page" : null)">@L("More", "Lainnya")</a></li>
     </ul>
 </nav>
 <main id="content">
@@ -65,10 +65,15 @@
         if (Shell.Permissions.Contains(Permissions.Issue) && Shell.Modules.Contains(Modules.DirectIssue)) yield return ("issue", L("Issue", "Keluar"));
     }
 
-    internal static IEnumerable<(string Path, string Label)> Management(Shell shell)
+    internal static IEnumerable<(string Path, string Label)> Work(Shell shell)
     {
+        if (shell.Permissions.Contains(Permissions.Reserve) && shell.Modules.Contains(Modules.Reservations)) yield return ("reservations", L("Reserve", "Pesanan"));
         if (shell.Modules.Contains(Modules.Counts) && (shell.Permissions.Contains(Permissions.SubmitCount) || shell.Permissions.Contains(Permissions.ApproveAdjustment))) yield return ("counts", L("Count", "Hitung"));
         if (shell.Permissions.Contains(Permissions.ReadStock) && shell.Modules.Contains(Modules.Catalog)) yield return ("catalog", L("Items", "Barang"));
+    }
+
+    internal static IEnumerable<(string Path, string Label)> Management(Shell shell)
+    {
         if (shell.Permissions.Contains(Permissions.ManageMembers)) yield return ("people", L("People", "Orang"));
         if (shell.Permissions.Contains(Permissions.ManageSites)) yield return ("sites", L("Sites", "Lokasi"));
         if (shell.Permissions.Contains(Permissions.PublishSettings)) yield return ("settings", L("Settings", "Aturan"));

@@ -18,7 +18,7 @@ internal static class WorkPages
             pages.MapGet("/" + path, (Guid tenant, HttpContext http, StockWork work, CancellationToken cancel) => ListAsync(tenant, kind, http, work, cancel));
             changes.MapPost("/" + path, async (Guid tenant, IFormCollection form, HttpContext http, StockWork work, CancellationToken cancel) =>
             {
-                var start = new StartWork(kind, Guid.TryParse(form["Site"], out var site) ? site : Guid.Empty, DateOnly.TryParseExact(form["OccurredOn"], "yyyy-MM-dd", out var day) ? day : null,
+                var start = new StartWork(kind, form.Id("Site"), form.Day("OccurredOn"),
                     form["Supplier"], form["SlipNo"], form["WithoutSlip"] == "on", form["Reason"], form["Note"]);
                 var started = await work.StartAsync(http.User.Caller(), tenant, start, cancel);
                 return Reply.CanCorrect(started.Result.Error) ? await ListAsync(tenant, kind, http, work, cancel, started.Result.Error, start)
@@ -36,7 +36,7 @@ internal static class WorkPages
                 var visit = await change(step);
                 // A draft that was finished meanwhile shows its saved result, which answers whether the work got through.
                 if (visit.Result.Error is { Code: "work_closed" }) return Results.LocalRedirect($"/b/{tenant}/documents/{draft}?done=already_saved");
-                return Reply.CanCorrect(visit.Result.Error) ? await DraftAsync(tenant, draft, http, work, cancel, error: visit.Result.Error, typed: step.Quantities())
+                return Reply.CanCorrect(visit.Result.Error) ? await DraftAsync(tenant, draft, http, work, cancel, error: visit.Result.Error, typed: form.Quantities())
                     : Reply.Show(http, visit, value => Results.LocalRedirect($"/b/{tenant}/{next(step, value)}"));
             });
 
@@ -56,24 +56,24 @@ internal static class WorkPages
                 _ => await DraftAsync(tenant, draft, http, work, cancel, scan: scan),
             };
         });
-        Change("lines", s => s.Work.AddPackAsync(s.Caller, s.Tenant, s.Draft, Guid.TryParse(s["Pack"], out var pack) ? pack : Guid.Empty, s.Cancel), (s, r) => $"drafts/{s.Draft}?done=line_added&line={r.LineId}");
-        Change("quantities", s => s.Work.SetQuantitiesAsync(s.Caller, s.Tenant, s.Draft, s.Quantities(), s.Cancel), (s, _) => s["Next"] == "review" ? $"drafts/{s.Draft}/review" : $"drafts/{s.Draft}?done=quantities_saved");
+        Change("lines", s => s.Work.AddPackAsync(s.Caller, s.Tenant, s.Draft, s.Form.Id("Pack"), s.Cancel), (s, r) => $"drafts/{s.Draft}?done=line_added&line={r.LineId}");
+        Change("quantities", s => s.Work.SetQuantitiesAsync(s.Caller, s.Tenant, s.Draft, s.Form.Quantities(), s.Cancel), (s, _) => s["Next"] == "review" ? $"drafts/{s.Draft}/review" : $"drafts/{s.Draft}?done=quantities_saved");
         Change("lines/{line:guid}/remove", s => s.Work.RemoveLineAsync(s.Caller, s.Tenant, s.Draft, s.Line, s.Cancel), (s, _) => $"drafts/{s.Draft}?done=line_removed");
         Change("lines/{line:guid}/undo", s => s.Work.UndoScanAsync(s.Caller, s.Tenant, s.Draft, s.Line, s.Cancel), (s, _) => $"drafts/{s.Draft}?done=scan_undone");
         Change("mode", s => s.Work.SetScanModeAsync(s.Caller, s.Tenant, s.Draft, s["AddsOne"] == "on", s.Cancel), (s, _) => $"drafts/{s.Draft}");
         Change("take-over", s => s.Work.TakeOverAsync(s.Caller, s.Tenant, s.Draft, s["TakeOverReason"], s.Cancel), (s, _) => $"drafts/{s.Draft}?done=taken_over_work");
-        Change("discard", s => s.Work.DiscardAsync(s.Caller, s.Tenant, s.Draft, s.Cancel), (_, kind) => kind == DocumentKind.Receipt ? "receive" : "issue");
+        Change("discard", s => s.Work.DiscardAsync(s.Caller, s.Tenant, s.Draft, s.Cancel), (_, kind) => WorkText.Path(kind));
 
         changes.MapPost("/drafts/{draft:guid}/confirm", async (Guid tenant, Guid draft, IFormCollection form, HttpContext http, StockWork work, CancellationToken cancel) =>
         {
-            var visit = await work.ConfirmAsync(http.User.Caller(), tenant, draft, int.TryParse(form["Version"], out var version) ? version : 0, Guid.TryParse(form["CommandKey"], out var key) ? key : Guid.Empty, form["SeparateReason"], cancel);
+            var visit = await work.ConfirmAsync(http.User.Caller(), tenant, draft, form.Number("Version"), form.Id("CommandKey"), form["SeparateReason"], cancel);
             if (visit.Result.Error is { Code: "work_closed" }) return Results.LocalRedirect($"/b/{tenant}/documents/{draft}?done=already_saved");
             return Reply.CanCorrect(visit.Result.Error) ? await ReviewAsync(tenant, draft, http, work, visit.Result.Error, cancel)
                 : Reply.Show(http, visit, id => Results.LocalRedirect($"/b/{tenant}/documents/{id}?done=work_saved"));
         });
         changes.MapPost("/documents/{document:guid}/cancel", async (Guid tenant, Guid document, IFormCollection form, HttpContext http, StockWork work, StockViews stock, CancellationToken cancel) =>
         {
-            var visit = await work.CancelAsync(http.User.Caller(), tenant, document, form["CancelReason"], Guid.TryParse(form["CommandKey"], out var key) ? key : Guid.Empty, cancel);
+            var visit = await work.CancelAsync(http.User.Caller(), tenant, document, form["CancelReason"], form.Id("CommandKey"), cancel);
             return Reply.CanCorrect(visit.Result.Error) ? await StockPages.DocumentAsync(tenant, document, http, stock, cancel, error: visit.Result.Error)
                 : Reply.Show(http, visit, _ => Results.LocalRedirect($"/b/{tenant}/documents/{document}?done=work_cancelled"));
         });
@@ -88,7 +88,6 @@ internal static class WorkPages
     private sealed record Step(StockWork Work, Caller Caller, Guid Tenant, Guid Draft, Guid Line, IFormCollection Form, CancellationToken Cancel)
     {
         public string? this[string name] => Form[name];
-        public Dictionary<Guid, string> Quantities() => Form.Where(f => f.Key.StartsWith("q-") && Guid.TryParse(f.Key[2..], out _)).ToDictionary(f => Guid.Parse(f.Key[2..]), f => f.Value.ToString());
     }
 
     private static async Task<IResult> ListAsync(Guid tenant, DocumentKind kind, HttpContext http, StockWork work, CancellationToken cancel, Error? error = null, StartWork? typed = null)

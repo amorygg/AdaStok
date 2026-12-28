@@ -1,0 +1,86 @@
+@{ var open = View.Lines.Any(l => l.Remaining > 0); }
+<Frame Shell="Shell" Site="View.Site" Title="@($"{L("Reservation", "Pesanan")} {View.Number}")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="false" />
+    <section class="tray">
+        <h2>@ReservationsPage.Who(View.Party)</h2>
+        @if (open)
+        {
+            <p>@(View.Late ? L("The last day has passed. These goods become available again within a few minutes.", "Hari terakhir sudah lewat. Barang ini akan bisa dijual lagi dalam beberapa menit.") : L($"Kept until the end of {Day(View.Until)}.", $"Disimpan sampai akhir hari {Day(View.Until)}."))</p>
+        }
+        else
+        {
+            <p>@L("Nothing is kept anymore. The list below shows what happened.", "Tidak ada lagi yang disimpan. Daftar di bawah menunjukkan yang terjadi.")</p>
+        }
+        @if (View.MayHandOver)
+        {
+            <form method="post" action="@Url("hand-over")">
+                <AntiforgeryToken />
+                <button class="primary">@L("Hand the goods over", "Serahkan barang")</button>
+            </form>
+        }
+    </section>
+    <table>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Reserved at first", "Dipesan di awal")</th><th scope="col">@L("Handed over", "Diserahkan")</th><th scope="col">@L("Given back", "Dilepas")</th><th scope="col">@L("Still kept", "Masih disimpan")</th></tr></thead>
+        <tbody>
+            @foreach (var line in View.Lines)
+            {
+                <tr>
+                    <th scope="row"><a href="/b/@Shell.TenantId/stock/@line.Item.Id?site=@View.Site.Id">@ItemLine.Name(line.Item)</a> <span class="hint">@line.Item.Code</span></th>
+                    <td data-label="@L("Reserved at first", "Dipesan di awal")">@Quantity(line.Quantity, line.Item.BaseUnit, Shell.Locale)</td>
+                    <td data-label="@L("Handed over", "Diserahkan")">@Numbers.Format(line.HandedOver, Shell.Locale)</td>
+                    <td data-label="@L("Given back", "Dilepas")">@Numbers.Format(line.GivenBack, Shell.Locale)</td>
+                    <td data-label="@L("Still kept", "Masih disimpan")"><strong>@Numbers.Format(line.Remaining, Shell.Locale)</strong></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (View.MayExtend)
+    {
+        <details class="more" open="@(Error?.Field == "Until")">
+            <summary>@L("Change the last day", "Ubah hari terakhir")</summary>
+            <form method="post" action="@Url("extend")">
+                <AntiforgeryToken />
+                <Field Name="Until" Label="@L("Keep until the end of", "Simpan sampai akhir hari")" Type="date" Value="@View.Until.ToString("yyyy-MM-dd")" min="@View.Today.ToString("yyyy-MM-dd")" Error="Error" required />
+                <button class="secondary">@L("Save the new day", "Simpan hari baru")</button>
+            </form>
+        </details>
+    }
+    @if (View.MayRelease)
+    {
+        <details class="more" open="@Releasing">
+            <summary>@L("Give goods back to the shelf", "Lepaskan barang ke rak")</summary>
+            <form method="post" action="@Url("release")">
+                <AntiforgeryToken />
+                <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
+                <p>@L("For when the customer no longer wants them, or the shelf holds less than was promised. Tell the customer first.", "Untuk saat pelanggan tidak jadi mengambil, atau rak berisi lebih sedikit dari yang dijanjikan. Hubungi pelanggan dulu.")</p>
+                @foreach (var line in View.Lines.Where(l => l.Remaining > 0))
+                {
+                    <div class="field">
+                        <label for="q-@line.Id">@L($"How many {Unit(line.Item.BaseUnit)} of {ItemLine.Name(line.Item)}?", $"Berapa {Unit(line.Item.BaseUnit)} {ItemLine.Name(line.Item)}?")</label>
+                        <input id="q-@line.Id" name="q-@line.Id" type="text" inputmode="decimal" autocomplete="off" value="@(Typed?.GetValueOrDefault(line.Id) ?? Numbers.Format(line.Remaining, Shell.Locale))" aria-invalid="@(Error?.Field == line.Id.ToString() ? "true" : null)" aria-describedby="@(Error?.Field == line.Id.ToString() ? "problem" : null)" />
+                    </div>
+                }
+                <Field Name="ReleaseReason" Label="@L("Why?", "Mengapa?")" Error="Error" maxlength="300" required />
+                <button class="danger">@L("Give back", "Lepaskan")</button>
+            </form>
+        </details>
+    }
+    <h2>@L("What happened", "Yang terjadi")</h2>
+    <dl class="facts">
+        <div><dt>@At(View.MadeAt, Shell.TimeZone)</dt><dd>@L($"Reserved by {View.MadeBy}", $"Dipesan oleh {View.MadeBy}")@(View.Note is null ? "" : $". {View.Note}")</dd></div>
+    </dl>
+    <Related Shell="Shell" Events="View.Events" />
+    <p><a href="/b/@Shell.TenantId/reservations">@L("All reservations", "Semua pesanan")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReservationView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public IReadOnlyDictionary<Guid, string>? Typed { get; set; }
+
+    private bool Releasing => Error is not null && Error.Field != "Until" && Typed is not null;
+    private string Url(string path) => $"/b/{Shell.TenantId}/reservations/{View.Id}/{path}";
+}

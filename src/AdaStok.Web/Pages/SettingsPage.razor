@@ -7,7 +7,7 @@
         <input type="hidden" name="BaseRevision" value="@View.Revision" />
         <fieldset id="EnabledModules">
             <legend>@L("Features this business uses", "Fitur yang dipakai usaha ini")</legend>
-            <p class="hint">@L("The catalog, sizes and labels work now. The other choices are saved and apply when each feature is ready.", "Katalog, ukuran, dan label sudah berfungsi. Pilihan lain tersimpan dan berlaku saat fiturnya siap.")</p>
+            <p class="hint">@L("Turn off what you do not use. Its pages disappear, and nothing that was saved is lost.", "Matikan yang tidak dipakai. Halamannya hilang, dan tidak ada data tersimpan yang terhapus.")</p>
             <div class="checks">
                 @foreach (var module in Modules.All)
                 {

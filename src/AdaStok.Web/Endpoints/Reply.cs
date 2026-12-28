@@ -32,6 +32,14 @@ internal static class Reply
     public static Caller Caller(this ClaimsPrincipal user) =>
         new(Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!), user.HasClaim("amr", "mfa"));
 
+    public static Guid Id(this IFormCollection form, string name) => Guid.TryParse(form[name], out var id) ? id : Guid.Empty;
+    public static DateOnly? Day(this IFormCollection form, string name) => DateOnly.TryParseExact(form[name], "yyyy-MM-dd", out var day) ? day : null;
+    public static int Number(this IFormCollection form, string name) => int.TryParse(form[name], out var number) ? number : 0;
+
+    /// <summary>Quantity fields are named q-{line}.</summary>
+    public static Dictionary<Guid, string> Quantities(this IFormCollection form) =>
+        form.Where(f => f.Key.StartsWith("q-") && Guid.TryParse(f.Key[2..], out _)).ToDictionary(f => Guid.Parse(f.Key[2..]), f => f.Value.ToString());
+
     /// <summary>The page the person was looking at. A failed form post has no address of its own, so use where it came from.</summary>
     public static string ReturnPath(HttpContext http)
     {

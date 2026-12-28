@@ -13,7 +13,7 @@ public sealed record NewBusiness(Guid FormKey, string Name, string Template, str
 /// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
 public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
-public enum WorkKind { CountIt, ReviewCount, Receive, Issue }
+public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue }
 public sealed record WorkItem(WorkKind Kind, Guid Id, string Number, string SiteCode, string? Detail);
 
 public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, IReadOnlyList<WorkItem> Work, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
@@ -114,12 +114,16 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
         var counts = await db.StockCounts.AsNoTracking().Where(c => c.State == CountState.Counting && c.CounterId == me || c.State == CountState.Review).OrderBy(c => c.CreatedAt).Take(50)
             .Select(c => new { c.Id, c.Number, c.State, c.SiteId, Site = c.Site.Code, Counter = c.Counter.DisplayName }).ToListAsync(cancel);
         var drafts = await db.Documents.AsNoTracking().Where(d => d.State == DocumentState.Draft && d.AssignedToId == me).OrderBy(d => d.CreatedAt).Take(50)
-            .Select(d => new { d.Id, d.Number, d.Kind, d.SiteId, Site = d.Site.Code, Supplier = d.Supplier!.Name }).ToListAsync(cancel);
+            .Select(d => new { d.Id, d.Number, d.Kind, d.SiteId, Site = d.Site.Code, Supplier = d.Supplier!.Name, d.Party }).ToListAsync(cancel);
+        var today = Ledger.EndOf(scope, Ledger.Today(scope));
+        var due = scope.Settings.Modules.Contains(Modules.Reservations)
+            ? await db.Documents.AsNoTracking().Where(d => db.Holds.Any(h => h.DocumentId == d.Id && h.Remaining > 0 && h.ExpiresAt <= today)).OrderBy(d => d.Number).Take(50).Select(d => new { d.Id, d.Number, d.SiteId, Site = d.Site.Code, d.Party }).ToListAsync(cancel) : [];
         return
         [
+            .. due.Where(d => scope.Can(Permissions.Reserve, d.SiteId)).Select(d => new WorkItem(WorkKind.HoldDue, d.Id, d.Number, d.Site, d.Party)),
             .. counts.Where(c => c.State == CountState.Counting && scope.Can(Permissions.SubmitCount, c.SiteId)).Select(c => new WorkItem(WorkKind.CountIt, c.Id, c.Number, c.Site, null)),
             .. counts.Where(c => c.State == CountState.Review && scope.Can(Permissions.ApproveAdjustment, c.SiteId)).Select(c => new WorkItem(WorkKind.ReviewCount, c.Id, c.Number, c.Site, c.Counter)),
-            .. drafts.Where(d => scope.Can(StockWork.PermissionFor(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind == DocumentKind.Receipt ? WorkKind.Receive : WorkKind.Issue, d.Id, d.Number, d.Site, d.Supplier)),
+            .. drafts.Where(d => scope.Can(StockWork.PermissionFor(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind switch { DocumentKind.Receipt => WorkKind.Receive, DocumentKind.Hold => WorkKind.Reserve, _ => WorkKind.Issue }, d.Id, d.Number, d.Site, d.Supplier ?? d.Party)),
         ];
     }
 }

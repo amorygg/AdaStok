@@ -1,6 +1,5 @@
-@{ var receiving = View.Kind == DocumentKind.Receipt; }
-<Frame Shell="Shell" Site="View.Site" Title="@(receiving ? L("What arrived?", "Apa yang datang?") : L("What is leaving?", "Apa yang keluar?"))">
-    <DraftHeading View="View" />
+<Frame Shell="Shell" Site="View.Site" Title="@WorkText.Draft(View.Kind)">
+    <DraftHeading Shell="Shell" View="View" />
     @if (!View.Mine)
     {
         <section class="tray">
@@ -76,6 +75,7 @@
                             <div class="grow">
                                 <strong>@ItemLine.Name(line.Item)</strong>
                                 <p class="hint">@line.Item.Code · @ItemLine.Contents(line.Pack, line.Item, Shell.Locale)</p>
+                                @if (line.Left is not null) { <p class="hint">@WorkText.Left(line, Shell.Locale)</p> }
                             </div>
                             <div class="amount">
                                 <label for="q-@line.Id">@L($"How many {ItemLine.PackName(line.Pack)}?", $"Berapa {ItemLine.PackName(line.Pack)}?")<span class="unseen"> @line.Item.Code</span></label>
@@ -89,7 +89,7 @@
                 @* Enter presses the first button that belongs to a form. That must be this one, so the remove buttons belong to forms of their own below. *@
                 <div class="actions">
                     <button class="secondary">@L("Save quantities", "Simpan jumlah")</button>
-                    <button class="primary" name="Next" value="review">@(receiving ? L("Review the delivery", "Tinjau kiriman") : L("Review", "Tinjau"))</button>
+                    <button class="primary" name="Next" value="review">@WorkText.Review(View.Kind)</button>
                 </div>
             </form>
         }

@@ -20,20 +20,7 @@
     }
     <form method="post" action="/b/@Shell.TenantId/@(receiving ? "receive" : "issue")">
         <AntiforgeryToken />
-        @if (View.Sites.Count == 1)
-        {
-            <input type="hidden" name="Site" value="@View.Sites[0].Id" />
-        }
-        else
-        {
-            <div class="field">
-                <label for="Site">@(receiving ? L("Where did it arrive?", "Tiba di mana?") : L("From which site?", "Dari lokasi mana?"))</label>
-                <select id="Site" name="Site" required>
-                    <option value="">@L("Choose a site", "Pilih lokasi")</option>
-                    @foreach (var site in View.Sites) { <option value="@site.Id" selected="@(site.Id == Typed?.SiteId)">@site.Code · @site.Name</option> }
-                </select>
-            </div>
-        }
+        <SiteField Sites="View.Sites" Chosen="Typed?.SiteId" Label="@(receiving ? L("Where did it arrive?", "Tiba di mana?") : L("From which site?", "Dari lokasi mana?"))" />
         @if (receiving)
         {
             <Field Name="Supplier" Label="@L("Supplier", "Pemasok")" Value="@Typed?.Supplier" Error="Error" maxlength="100" list="suppliers" autocomplete="off" required />

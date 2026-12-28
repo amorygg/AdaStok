@@ -25,7 +25,7 @@ public sealed class CountTests(TestDatabase db)
         Expect.Fails(await db.Counts.ApproveAsync(dewi.Caller, shop.Id, count, review.Version, "Rak bawah kurang", Guid.NewGuid()), "count_closed");
 
         var stock = await shop.StockAsync("AA-01");
-        Assert.Equal((47m, -3m, DocumentKind.Adjustment, "Dewi"), (stock.OnHand, stock.Movements[0].Change, stock.Movements[0].Kind, stock.Movements[0].Actor));
+        Assert.Equal((47m, -3m, DocumentKind.Adjustment, "Dewi"), (stock.Stock!.Value.OnHand, stock.Movements[0].Change, stock.Movements[0].Kind, stock.Movements[0].Actor));
         // No difference, no movement.
         Assert.Single((await shop.StockAsync("USB-01")).Movements);
         Assert.True((await db.Counts.ReviewAsync(dewi.Caller, shop.Id, count)).Result.Value.Independent);
@@ -112,7 +112,7 @@ public sealed class CountTests(TestDatabase db)
         Assert.Equal(7919, await shop.OnHandAsync("AA-01"));
         await FillAsync(shop, citra, count, ("AA-01", null, "7919"), ("USB-01", null, "7919"));
         Assert.Equal(CountState.Agreed, (await db.Counts.SubmitAsync(citra.Caller, shop.Id, count, NoChange)).Result.Value.State);
-        Assert.Equal(7919, (await db.Stock.ItemAsync(citra.Caller, shop.Id, sku, null)).Result.Value.OnHand);
+        Assert.Equal(7919, (await db.Stock.ItemAsync(citra.Caller, shop.Id, sku, null)).Result.Value.Stock!.Value.OnHand);
     }
 
     [Fact]

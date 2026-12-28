@@ -17,6 +17,7 @@
     {
         WorkKind.CountIt => $"counts/{item.Id}",
         WorkKind.ReviewCount => $"counts/{item.Id}/review",
+        WorkKind.HoldDue => $"reservations/{item.Id}",
         _ => $"drafts/{item.Id}",
     };
 
@@ -25,6 +26,10 @@
         WorkKind.CountIt => L("Finish counting", "Selesaikan hitungan"),
         WorkKind.ReviewCount => L($"Check the count by {item.Detail}", $"Periksa hitungan {item.Detail}"),
         WorkKind.Receive => L($"Finish the delivery from {item.Detail}", $"Selesaikan penerimaan dari {item.Detail}"),
+        WorkKind.Reserve => L("Finish the reservation", "Selesaikan pesanan pelanggan") + For(item),
+        WorkKind.HoldDue => L("Last day of the reservation", "Hari terakhir pesanan") + For(item),
         _ => L("Finish taking goods out", "Selesaikan barang keluar"),
     };
+
+    private static string For(WorkItem item) => item.Detail is null ? "" : L($" for {item.Detail}", $" {item.Detail}");
 }

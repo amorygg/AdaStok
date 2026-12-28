@@ -3,13 +3,22 @@
     {
         <div><dt>@L("From", "Dari")</dt><dd><strong>@View.Supplier</strong>, @(View.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {View.SlipNo}")</dd></div>
     }
-    else
+    else if (View.Kind == DocumentKind.Hold || View.Party is not null)
     {
-        <div><dt>@L("Reason", "Alasan")</dt><dd><strong>@IssueReason(View.Reason)</strong>@(View.Note is null ? "" : $". {View.Note}")</dd></div>
+        <div><dt>@L("Customer", "Pelanggan")</dt><dd><strong>@ReservationsPage.Who(View.Party)</strong></dd></div>
+    }
+    @if (View.Kind == DocumentKind.Issue)
+    {
+        <div><dt>@L("Reason", "Alasan")</dt><dd><strong>@IssueReason(View.Reason)</strong>@(View.Note is null ? "" : $". {View.Note}")@if (View.Parent is { } parent) { <text>, @L("from", "dari")</text> <a href="/b/@Shell.TenantId/documents/@parent.Id">@Lang.Kind(parent.Kind) @parent.Number</a> }</dd></div>
+    }
+    @if (View.Kind == DocumentKind.Hold)
+    {
+        <div><dt>@L("Kept until", "Disimpan sampai")</dt><dd>@Day(View.DueOn!.Value)</dd></div>
     }
     <div><dt>@L("Date and number", "Tanggal dan nomor")</dt><dd>@Day(View.OccurredOn), @View.Number@(View.Replaces is null ? "" : $", {L("replaces", "menggantikan")} {View.Replaces.Number}")</dd></div>
 </dl>
 
 @code {
+    [Parameter, EditorRequired] public Shell Shell { get; set; } = null!;
     [Parameter, EditorRequired] public DraftView View { get; set; } = null!;
 }

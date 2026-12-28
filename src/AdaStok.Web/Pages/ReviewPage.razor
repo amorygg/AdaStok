@@ -1,33 +1,33 @@
 @{
-    var receiving = View.Kind == DocumentKind.Receipt;
     var blank = View.Lines.Any(l => l.Quantity is null or 0);
     var units = View.Lines.Select(l => l.Item.BaseUnit).Distinct().ToList();
     // One unit can be added up. Kilos and pieces cannot, so then the button counts items.
     var total = units is [var unit] ? Quantity(View.Lines.Sum(l => l.Quantity ?? 0), unit, Shell.Locale) : L($"{View.Lines.Count} items", $"{View.Lines.Count} barang");
 }
-<Frame Shell="Shell" Site="View.Site" Title="@(receiving ? L("Review the delivery", "Tinjau kiriman") : L("Review goods out", "Tinjau barang keluar"))">
+<Frame Shell="Shell" Site="View.Site" Title="@WorkText.Review(View.Kind)">
     <Problem Error="Error" LinkToField="@(Error?.Field == "SeparateReason")" />
-    <DraftHeading View="View" />
+    <DraftHeading Shell="Shell" View="View" />
     <table>
-        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered", "Ditulis")</th><th scope="col">@L("Stock changes by", "Stok berubah")</th><th scope="col">@L("Stock before and after", "Stok sebelum dan sesudah")</th></tr></thead>
+        <thead><tr><th scope="col">@L("Item", "Barang")</th><th scope="col">@L("Entered", "Ditulis")</th><th scope="col">@L("What changes", "Yang berubah")</th><th scope="col">@L("Available before and after", "Siap jual sebelum dan sesudah")</th></tr></thead>
         <tbody>
             @foreach (var line in View.Lines)
             {
                 <tr>
                     <th scope="row">@ItemLine.Name(line.Item) <span class="hint">@line.Item.Code</span></th>
-                    <td data-label="@L("Entered", "Ditulis")">@(line.Entered is { } entered ? line.Pack.IsBase ? Quantity(entered, line.Item.BaseUnit, Shell.Locale) : $"{Numbers.Format(entered, Shell.Locale)} {line.Pack.Label} × {Numbers.Format(line.Pack.Factor, Shell.Locale)}" : L("Nothing yet", "Belum diisi"))</td>
-                    <td data-label="@L("Stock changes by", "Stok berubah")"><strong>@(line.Quantity is { } quantity ? $"{Signed(receiving ? quantity : -quantity, Shell.Locale)} {Unit(line.Item.BaseUnit, quantity)}" : "")</strong></td>
-                    <td data-label="@L("Stock before and after", "Stok sebelum dan sesudah")">
-                        @if (line.OnHand is { } before && line.After is { } after)
+                    <td data-label="@L("Entered", "Ditulis")">@(line.Entered is { } entered ? WorkText.Entry(entered, line.Pack, line.Pack.Factor, line.Item, Shell.Locale) : L("Nothing yet", "Belum diisi"))</td>
+                    <td data-label="@L("What changes", "Yang berubah")"><strong>@(line.Quantity is { } quantity ? WorkText.Effect(View.Kind, quantity, line.Item.BaseUnit, Shell.Locale) : "")</strong></td>
+                    <td data-label="@L("Available before and after", "Siap jual sebelum dan sesudah")">
+                        @if (line.Before is { } before && line.After is { } after)
                         {
-                            @if (after < 0)
+                            @if (after.Available < 0)
                             {
-                                <span>@Numbers.Format(before, Shell.Locale), </span><span class="wrong">@L($"short by {Quantity(-after, line.Item.BaseUnit, Shell.Locale)}", $"kurang {Quantity(-after, line.Item.BaseUnit, Shell.Locale)}")</span>
+                                <span>@Numbers.Format(before.Available, Shell.Locale), </span><span class="wrong">@L($"short by {Quantity(-after.Available, line.Item.BaseUnit, Shell.Locale)}", $"kurang {Quantity(-after.Available, line.Item.BaseUnit, Shell.Locale)}")</span>
                             }
                             else
                             {
-                                @(L($"{Numbers.Format(before, Shell.Locale)} to {Numbers.Format(after, Shell.Locale)}", $"{Numbers.Format(before, Shell.Locale)} menjadi {Numbers.Format(after, Shell.Locale)}"))
+                                @(L($"{Numbers.Format(before.Available, Shell.Locale)} to {Numbers.Format(after.Available, Shell.Locale)}", $"{Numbers.Format(before.Available, Shell.Locale)} menjadi {Numbers.Format(after.Available, Shell.Locale)}"))
                             }
+                            @if (!View.TooMuch && after.Available >= 0 && WorkText.Shelf(after, line.Item.BaseUnit, Shell.Locale) is { } shelf) { <span class="hint">@L("After:", "Sesudahnya:") @shelf</span> }
                         }
                         else
                         {
@@ -42,9 +42,13 @@
     {
         <div class="problem"><strong>@L("Some quantities are missing", "Beberapa jumlah belum diisi")</strong><p>@L("Enter each quantity, or remove the line.", "Isi setiap jumlah, atau hapus barisnya.")</p></div>
     }
+    else if (View.TooMuch)
+    {
+        <div class="problem"><strong>@L("This is more than is left", "Ini lebih banyak dari sisanya")</strong><p>@string.Join(". ", View.Lines.Where(l => l.Left is not null).DistinctBy(l => l.Item.Id).Select(l => $"{l.Item.Code}: {WorkText.Left(l, Shell.Locale)}")). @L("Lower the quantity.", "Kurangi jumlahnya.")</p></div>
+    }
     else if (View.NotEnough)
     {
-        <div class="problem"><strong>@L("There is not enough stock", "Stok tidak cukup")</strong><p>@L("Lower the quantity, or count the item if the shelf shows more than AdaStok.", "Kurangi jumlahnya, atau hitung barangnya jika di rak lebih banyak daripada di AdaStok.")</p></div>
+        <div class="problem"><strong>@L("There is not enough stock", "Stok tidak cukup")</strong><p>@L("Lower the quantity, or count the item if the shelf shows more than AdaStok. Part of it may be reserved for customers.", "Kurangi jumlahnya, atau hitung barangnya jika di rak lebih banyak daripada di AdaStok. Sebagian mungkin sudah dipesan pelanggan.")</p></div>
     }
     else
     {
@@ -60,7 +64,7 @@
                 </div>
                 <Field Name="SeparateReason" Label="@L("If this is another delivery, say how you know", "Jika ini kiriman lain, tulis bagaimana Anda tahu")" Error="Error" maxlength="300" required />
             }
-            <button class="primary">@(receiving ? L($"Receive {total}", $"Terima {total}") : L($"Take out {total}", $"Keluarkan {total}"))</button>
+            <button class="primary">@WorkText.Confirm(View.Kind, total)</button>
         </form>
     }
     <p><a href="/b/@Shell.TenantId/drafts/@View.Id">@L("Edit quantities", "Ubah jumlah")</a></p>

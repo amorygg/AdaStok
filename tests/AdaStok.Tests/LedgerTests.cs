@@ -45,7 +45,58 @@ internal sealed class Shop(TestDatabase db, Person owner, Guid id, Guid site)
     public async Task<Guid> SkuAsync(string code) => (await db.Items.FindAsync(owner.Caller, id, code)).Result.Value.Exact[0].Item.Id;
     public async Task<Guid> PackAsync(string code, decimal factor = 1) => (await db.Items.GetAsync(owner.Caller, id, await SkuAsync(code))).Result.Value.Packs.First(p => p.Factor == factor && p.RetiredAt is null).Id;
     public async Task<StockItem> StockAsync(string code, Guid? at = null) => (await db.Stock.ItemAsync(owner.Caller, id, await SkuAsync(code), at ?? site)).Result.Value;
-    public async Task<decimal> OnHandAsync(string code, Guid? at = null) => (await StockAsync(code, at)).OnHand!.Value;
+    public async Task<decimal> OnHandAsync(string code, Guid? at = null) => (await StockAsync(code, at)).Stock!.Value.OnHand;
+
+    public async Task<Figures> FiguresAsync(string code, Guid? at = null) => (await StockAsync(code, at)).Stock!.Value;
+
+    public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+
+    /// <summary>Opens a draft and fills it the way the pages do: add the pack, then type the amount.</summary>
+    public async Task<Guid> DraftAsync(StartWork form, Person? by = null, params (string Code, decimal Pack, string Amount)[] lines)
+    {
+        var started = await db.Work.StartAsync((by ?? owner).Caller, id, form);
+        Assert.Null(started.Result.Error);
+        await FillAsync(started.Result.Value.DocumentId, by, lines);
+        return started.Result.Value.DocumentId;
+    }
+
+    public async Task FillAsync(Guid draft, Person? by = null, params (string Code, decimal Pack, string Amount)[] lines)
+    {
+        var caller = (by ?? owner).Caller;
+        var typed = new Dictionary<Guid, string>();
+        foreach (var (code, pack, amount) in lines)
+        {
+            var added = await db.Work.AddPackAsync(caller, id, draft, await PackAsync(code, pack));
+            Assert.Null(added.Result.Error);
+            typed[added.Result.Value.LineId!.Value] = amount;
+        }
+        Assert.Null((await db.Work.SetQuantitiesAsync(caller, id, draft, typed)).Result.Error);
+    }
+
+    public async Task<DraftView> DraftViewAsync(Guid draft, Person? by = null) => (await db.Work.GetAsync((by ?? owner).Caller, id, draft)).Result.Value;
+
+    public async Task<Outcome<Guid>> ConfirmAsync(Guid draft, Person? by = null) =>
+        (await db.Work.ConfirmAsync((by ?? owner).Caller, id, draft, (await DraftViewAsync(draft, by)).Version, Guid.NewGuid())).Result;
+
+    /// <summary>Types new amounts for the lines a draft already has, by item code.</summary>
+    public async Task RetypeAsync(Guid draft, Person? by = null, params (string Code, string Amount)[] amounts) =>
+        Assert.Null((await db.Work.SetQuantitiesAsync((by ?? owner).Caller, id, draft, (await DraftViewAsync(draft, by)).Lines.Where(l => amounts.Any(a => a.Code == l.Item.Code))
+            .ToDictionary(l => l.Id, l => amounts.First(a => a.Code == l.Item.Code).Amount))).Result.Error);
+
+    public async Task<Guid> IssueAsync(Person? by = null, params (string Code, decimal Pack, string Amount)[] lines)
+    {
+        var draft = await DraftAsync(new(DocumentKind.Issue, site, Today, Reason: "sale"), by, lines);
+        Assert.Null((await ConfirmAsync(draft, by)).Error);
+        return draft;
+    }
+
+    public async Task SettingsAsync(Func<AdaStok.Core.Settings.BusinessSettings, AdaStok.Core.Settings.BusinessSettings> change)
+    {
+        var now = (await db.Settings.GetAsync(owner.Caller, id)).Result.Value;
+        Assert.Null((await db.Settings.PublishAsync(owner.Caller, id, now.Revision, change(now.Current))).Result.Error);
+    }
+
+    public Task TurnOnAsync(params string[] modules) => SettingsAsync(s => s with { EnabledModules = [.. s.EnabledModules, .. modules] });
 
     public async Task HealthyAsync() => Assert.Empty((await db.Stock.CheckAsync(owner.Caller, id)).Result.Value.Differences);
 }
@@ -157,7 +208,7 @@ public sealed class LedgerTests(TestDatabase db)
         // Only the table owner can do this, for example during a bad manual repair.
         await RunAsync(db.OwnerConnection, shop.Id, $"UPDATE adastok.balances SET on_hand = 4 WHERE sku_id = '{await shop.SkuAsync("A")}'", commit: true);
         var check = (await db.Stock.CheckAsync(shop.Owner.Caller, shop.Id)).Result.Value;
-        Assert.Equal(["A"], check.Differences);
+        Assert.Equal([("balance", "A")], check.Differences.Select(d => (d.Kind, d.Item)));
         Assert.Equal(2, check.Positions);
     }
 
@@ -171,7 +222,7 @@ public sealed class LedgerTests(TestDatabase db)
 
         Expect.Fails(await db.Stock.ItemAsync(citra.Caller, shop.Id, sku, shop.Site), "not_found");
         var view = (await db.Stock.ItemAsync(citra.Caller, shop.Id, sku, null)).Result.Value;
-        Assert.Equal(("BDG", (decimal?)0m), (view.Site.Code, view.OnHand));
+        Assert.Equal(("BDG", 0m), (view.Site.Code, view.Stock!.Value.OnHand));
         Assert.Equal(["BDG"], view.Sites.Select(s => s.Site.Code));
         Assert.Empty(view.Movements);
         var document = (await shop.StockAsync("AA-01")).Movements[0].DocumentId;
@@ -180,9 +231,9 @@ public sealed class LedgerTests(TestDatabase db)
         Assert.Equal(document, (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, null, "opn-0001", null, null)).Result.Value.Document);
 
         var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7).AddDays(-1));
-        Assert.Equal(0, (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, shop.Site, null, null, yesterday)).Result.Value.Rows[0].OnHand);
+        Assert.Equal(0, (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, shop.Site, null, null, yesterday)).Result.Value.Rows[0].Stock!.Value.OnHand);
         using (db.Clock.AheadBy(TimeSpan.FromDays(3)))
-            Assert.Equal(((decimal?)5m, yesterday.AddDays(1)), (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, shop.Site, null, null, yesterday.AddDays(1))).Result.Value is var list ? (list.Rows[0].OnHand, list.AsOf!.Value) : default);
+            Assert.Equal((5m, yesterday.AddDays(1)), (await db.Stock.ListAsync(shop.Owner.Caller, shop.Id, shop.Site, null, null, yesterday.AddDays(1))).Result.Value is var list ? (list.Rows[0].Stock!.Value.OnHand, list.AsOf!.Value) : default);
         Expect.Fails(await db.Sites.SetActiveAsync(shop.Owner.Caller, shop.Id, shop.Site, false), "site_has_stock");
     }
 

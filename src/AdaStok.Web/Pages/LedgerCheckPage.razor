@@ -8,7 +8,12 @@
     {
         <div class="problem" role="alert">
             <strong>@L("These items do not agree with their history", "Barang ini tidak cocok dengan riwayatnya")</strong>
-            <p>@string.Join(", ", View.Differences)</p>
+            <ul>
+                @foreach (var problem in View.Differences)
+                {
+                    <li>@problem.Item: @(problem.Kind == "hold" ? L("reservation", "pesanan") : L("quantity", "jumlah")) @if (problem.Document is { } link) { <a href="/b/@Shell.TenantId/documents/@link.Id">@link.Number</a> }</li>
+                }
+            </ul>
             <p>@L("Stop issuing them and tell the person who runs the AdaStok server. Do not correct the number by hand.", "Berhenti mengeluarkan barang ini dan beri tahu pengelola server AdaStok. Jangan memperbaiki angkanya secara manual.")</p>
         </div>
     }

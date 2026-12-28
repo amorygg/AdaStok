@@ -60,6 +60,74 @@ internal static class LedgerSql
             """);
     }
 
+    /// <summary>
+    /// Movements now carry reservations as well. The trigger keeps the balance and the reservation in step, and refuses
+    /// a reservation on goods that are not for sale.
+    /// </summary>
+    public static void AddReservations(this MigrationBuilder migration) =>
+        migration.Sql($"""
+            CREATE OR REPLACE FUNCTION adastok.apply_movement() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = adastok, pg_temp AS $body$
+            BEGIN
+              IF NEW.reserved_delta > 0 AND NOT EXISTS (SELECT FROM adastok.locations l WHERE l.tenant_id = NEW.tenant_id AND l.id = NEW.location_id AND l.kind = 'sellable')
+              THEN RAISE EXCEPTION 'Only goods for sale can be reserved' USING ERRCODE = '55000'; END IF;
+              UPDATE adastok.balances SET on_hand = on_hand + NEW.delta, reserved = reserved + NEW.reserved_delta, version = version + 1
+              WHERE tenant_id = NEW.tenant_id AND sku_id = NEW.sku_id AND location_id = NEW.location_id
+              RETURNING on_hand, reserved, version INTO NEW.balance_after, NEW.reserved_after, NEW.balance_version;
+              IF NOT FOUND THEN RAISE EXCEPTION 'Lock the position before moving stock' USING ERRCODE = '55000'; END IF;
+              IF NEW.hold_id IS NOT NULL THEN
+                UPDATE adastok.holds SET remaining = remaining + NEW.reserved_delta
+                WHERE tenant_id = NEW.tenant_id AND id = NEW.hold_id AND sku_id = NEW.sku_id AND location_id = NEW.location_id;
+                IF NOT FOUND THEN RAISE EXCEPTION 'The reservation is for another item or place' USING ERRCODE = '55000'; END IF;
+              END IF;
+              RETURN NEW;
+            END $body$;
+
+            DROP FUNCTION adastok.lock_positions(uuid[], uuid[]);
+            CREATE FUNCTION adastok.lock_positions(skus uuid[], locations uuid[])
+            RETURNS TABLE (sku_id uuid, location_id uuid, on_hand numeric, reserved numeric, version bigint)
+            LANGUAGE plpgsql SECURITY DEFINER SET search_path = adastok, pg_temp AS $body$
+            #variable_conflict use_column
+            BEGIN
+              INSERT INTO adastok.balances (tenant_id, sku_id, location_id, on_hand, reserved, version)
+              SELECT nullif(current_setting('adastok.tenant_id', true), '')::uuid, p.s, p.l, 0, 0, 0 FROM unnest(skus, locations) AS p(s, l) ORDER BY p.s, p.l
+              ON CONFLICT DO NOTHING;
+              RETURN QUERY SELECT b.sku_id, b.location_id, b.on_hand, b.reserved, b.version FROM adastok.balances b
+                WHERE (b.sku_id, b.location_id) IN (SELECT * FROM unnest(skus, locations)) ORDER BY b.sku_id, b.location_id FOR UPDATE;
+            END $body$;
+
+            -- The clock needs to know which businesses have something to release. It learns their IDs and nothing else.
+            CREATE POLICY open_for_the_clock ON adastok.holds FOR SELECT TO CURRENT_USER USING (remaining > 0);
+            CREATE FUNCTION adastok.businesses_with_expired_holds(moment timestamptz) RETURNS SETOF uuid
+            LANGUAGE sql STABLE SECURITY DEFINER SET search_path = adastok, pg_temp AS $body$
+              SELECT DISTINCT tenant_id FROM adastok.holds WHERE remaining > 0 AND expires_at <= moment;
+            $body$;
+            REVOKE EXECUTE ON FUNCTION adastok.lock_positions(uuid[], uuid[]), adastok.businesses_with_expired_holds(timestamptz) FROM PUBLIC;
+            GRANT EXECUTE ON FUNCTION adastok.lock_positions(uuid[], uuid[]), adastok.businesses_with_expired_holds(timestamptz) TO {DatabaseSetup.RuntimeRole};
+
+            DROP VIEW adastok.ledger_mismatches;
+            CREATE VIEW adastok.ledger_mismatches WITH (security_invoker = true) AS
+            WITH history AS (
+              SELECT tenant_id, sku_id, location_id, sum(delta) AS moved, sum(reserved_delta) AS held, max(balance_version) AS last_version, count(*) AS events
+              FROM adastok.movements GROUP BY tenant_id, sku_id, location_id
+            ), steps AS (
+              SELECT tenant_id, sku_id, location_id, bool_or(balance_after <> moved OR reserved_after <> held) AS broken FROM (
+                SELECT tenant_id, sku_id, location_id, balance_after, reserved_after, sum(delta) OVER position_history AS moved, sum(reserved_delta) OVER position_history AS held
+                FROM adastok.movements WINDOW position_history AS (PARTITION BY tenant_id, sku_id, location_id ORDER BY balance_version)) s GROUP BY tenant_id, sku_id, location_id
+            ), promised AS (
+              SELECT tenant_id, sku_id, location_id, sum(remaining) AS remaining FROM adastok.holds GROUP BY tenant_id, sku_id, location_id
+            )
+            SELECT tenant_id, 'balance' AS kind, sku_id, NULL::uuid AS document_id
+            FROM adastok.balances b FULL JOIN history h USING (tenant_id, sku_id, location_id) LEFT JOIN steps s USING (tenant_id, sku_id, location_id) LEFT JOIN promised p USING (tenant_id, sku_id, location_id)
+            WHERE b.version IS NULL OR b.on_hand <> coalesce(h.moved, 0) OR b.reserved <> coalesce(h.held, 0) OR b.reserved <> coalesce(p.remaining, 0)
+               OR b.version <> coalesce(h.last_version, 0) OR b.version <> coalesce(h.events, 0) OR s.broken
+            UNION ALL
+            -- Two reservations can be wrong while their total is right, so each one is checked against its own movements.
+            SELECT h.tenant_id, 'hold', h.sku_id, h.document_id
+            FROM adastok.holds h LEFT JOIN (SELECT tenant_id, hold_id, sum(reserved_delta) AS held FROM adastok.movements WHERE hold_id IS NOT NULL GROUP BY tenant_id, hold_id) m ON m.tenant_id = h.tenant_id AND m.hold_id = h.id
+            WHERE h.remaining <> coalesce(m.held, 0);
+            GRANT SELECT ON adastok.ledger_mismatches TO {DatabaseSetup.RuntimeRole};
+            """);
+
     /// <summary>A saved or discarded document never changes again. A mistake is cancelled with a new document.</summary>
     public static void FreezeFinishedDocuments(this MigrationBuilder migration) =>
         migration.Sql("""

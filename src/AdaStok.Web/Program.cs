@@ -25,6 +25,7 @@ if (args.Contains("migrate"))
 
 var services = builder.Services;
 services.AddAdaStokData(Connection("App"));
+services.AddHostedService<Clock>();
 services.AddDataProtection().SetApplicationName("AdaStok").PersistKeysToDbContext<IdentityDb>();
 services.AddIdentityCore<AppUser>(options =>
     {
@@ -129,6 +130,7 @@ app.MapImports();
 app.MapStock();
 app.MapWork();
 app.MapCounts();
+app.MapReservations();
 app.Run();
 
 public partial class Program;

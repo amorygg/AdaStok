@@ -52,7 +52,7 @@
                 {
                     <tr>
                         <th scope="row"><a href="@Url/@row.Item.Id?site=@View.Site.Id">@ItemLine.Name(row.Item)</a> <span class="hint">@row.Item.Code@(row.Item.Active ? "" : $" · {L("archived", "diarsipkan")}")</span></th>
-                        <td data-label="@L("Available", "Siap jual")">@if (row.OnHand is { } amount) { <strong>@Quantity(amount, row.Item.BaseUnit, Shell.Locale)</strong> } else { @Counting }</td>
+                        <td data-label="@L("Available", "Siap jual")">@if (row.Stock is { } stock) { <strong>@Quantity(stock.Available, row.Item.BaseUnit, Shell.Locale)</strong> @if (WorkText.Shelf(stock, row.Item.BaseUnit, Shell.Locale) is { } shelf) { <span class="hint">@shelf</span> } } else { @Counting }</td>
                     </tr>
                 }
             </tbody>

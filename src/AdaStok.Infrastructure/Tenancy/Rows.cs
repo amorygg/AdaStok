@@ -17,10 +17,13 @@ public sealed class Business : TenantRow
 public sealed class Membership : TenantRow
 {
     public Guid Id { get; set; }
-    public Guid IdentityUserId { get; set; }
+    /// <summary>Empty only for the app itself.</summary>
+    public Guid? IdentityUserId { get; set; }
     public required string DisplayName { get; set; }
     public required string Email { get; set; }
     public bool Active { get; set; } = true;
+    /// <summary>The app itself, for work that runs on time without a person. It can never sign in.</summary>
+    public bool Automatic { get; set; }
     public DateTimeOffset JoinedAt { get; set; }
 }
 

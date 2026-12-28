@@ -8,25 +8,38 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AdaStok.Infrastructure.Stock;
 
-public sealed record StartWork(DocumentKind Kind, Guid SiteId, DateOnly? OccurredOn, string? Supplier = null, string? SlipNo = null, bool WithoutSlip = false, string? Reason = null, string? Note = null);
+public sealed record StartWork(DocumentKind Kind, Guid SiteId, DateOnly? OccurredOn, string? Supplier = null, string? SlipNo = null, bool WithoutSlip = false, string? Reason = null, string? Note = null,
+    string? Party = null, DateOnly? DueOn = null);
 public sealed record Started(Guid DocumentId, DocumentState State, bool SeenBefore);
 
-public sealed record WorkRow(Guid Id, string Number, DocumentState State, string SiteCode, string? Supplier, string? SlipNo, string? Reason, string AssignedTo, bool Mine, DateTimeOffset CreatedAt, bool Cancelled);
+public sealed record WorkRow(Guid Id, string Number, DocumentState State, string SiteCode, string? Supplier, string? SlipNo, string? Reason, string? Party, string AssignedTo, bool Mine, DateTimeOffset CreatedAt, bool Cancelled);
 public sealed record WorkList(DocumentKind Kind, IReadOnlyList<SiteView> Sites, IReadOnlyList<WorkRow> Drafts, IReadOnlyList<WorkRow> Recent, IReadOnlyList<string> Suppliers, DateOnly Today);
 
-/// <summary>OnHand is empty while this person is counting the item without being shown the expected amount.</summary>
-public sealed record DraftLine(Guid Id, int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal? Quantity, decimal? OnHand, decimal? After);
+/// <summary>What is on the shelf, and how much of it is promised to customers.</summary>
+public readonly record struct Figures(decimal OnHand, decimal Reserved)
+{
+    public decimal Available => OnHand - Reserved;
+}
+
+/// <summary>
+/// Before and After are empty while this person is counting the item without being shown the expected amount.
+/// Left is the most this line may hold when it continues another document, such as a reservation.
+/// </summary>
+public sealed record DraftLine(Guid Id, int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal? Quantity, Figures? Before, Figures? After, decimal? Left);
 public sealed record DraftView(Guid Id, DocumentKind Kind, string Number, SiteView Site, string AssignedTo, bool Mine, int Version, DateOnly OccurredOn, string? Supplier, string? SlipNo, string? Reason, string? Note,
-    bool ScanAddsOne, IReadOnlyList<DraftLine> Lines, IReadOnlyList<DocumentLink> LooksLike, DocumentLink? Replaces, bool NotEnough);
+    string? Party, DateOnly? DueOn, DocumentLink? Parent, bool ScanAddsOne, IReadOnlyList<DraftLine> Lines, IReadOnlyList<DocumentLink> LooksLike, DocumentLink? Replaces, bool NotEnough, bool TooMuch);
+
+/// <summary>What a draft may take from the document it continues.</summary>
+internal sealed record SourceLine(Guid SkuId, decimal Left, Guid? HoldId = null);
 
 public enum ScanOutcome { Added, AlreadyThere, AddedOne, Repeated, Choose, Unknown }
 public sealed record ScanResult(ScanOutcome Outcome, Guid? LineId, string Text, IReadOnlyList<Match> Choices, IReadOnlyList<Match> Similar);
 
 /// <summary>
-/// Deliveries and goods going out. Both are drafts on the server until a person confirms them, so a shared device,
+/// Deliveries, goods going out and reservations. All are drafts on the server until a person confirms them, so a shared device,
 /// a lost connection or a closed tab never loses or repeats the work.
 /// </summary>
-public sealed class StockWork(TenantGate gate)
+public sealed partial class StockWork(TenantGate gate)
 {
     public static readonly IReadOnlyList<string> IssueReasons = ["sale", "own_use", "sample", "other"];
     /// <summary>Words people type when there is no slip. As a slip number they would make unrelated deliveries look like one.</summary>
@@ -34,8 +47,23 @@ public sealed class StockWork(TenantGate gate)
     private static readonly TimeSpan LooksLikeWindow = TimeSpan.FromDays(3);
     private const int MostLines = 200;
 
-    internal static string PermissionFor(DocumentKind kind) => kind == DocumentKind.Receipt ? Permissions.Receive : Permissions.Issue;
-    private static string ModuleFor(DocumentKind kind) => kind == DocumentKind.Receipt ? Modules.DirectReceipt : Modules.DirectIssue;
+    /// <summary>The kinds a person builds up line by line. The others are made by a single action.</summary>
+    internal static readonly IReadOnlyList<DocumentKind> Kinds = [DocumentKind.Receipt, DocumentKind.Issue, DocumentKind.Hold];
+
+    internal static string PermissionFor(DocumentKind kind) => kind switch
+    {
+        DocumentKind.Receipt => Permissions.Receive,
+        DocumentKind.Hold => Permissions.Reserve,
+        _ => Permissions.Issue,
+    };
+
+    private static string ModuleFor(DocumentKind kind) => kind switch
+    {
+        DocumentKind.Receipt => Modules.DirectReceipt,
+        DocumentKind.Hold => Modules.Reservations,
+        _ => Modules.DirectIssue,
+    };
+
     private static Needs NeedsFor(DocumentKind kind, Guid? site = null) => new(PermissionFor(kind), site is null ? Reach.AnySite : Reach.Site, site, Module: ModuleFor(kind));
 
     public Task<Visit<WorkList>> ListAsync(Caller caller, Guid tenantId, DocumentKind kind, CancellationToken cancel = default) =>
@@ -44,7 +72,7 @@ public sealed class StockWork(TenantGate gate)
             var sites = await StockViews.SitesAsync(scope, PermissionFor(kind), cancel);
             var ids = sites.Select(s => s.Id).ToList();
             async Task<List<WorkRow>> Rows(DocumentState state, int take) => await scope.Db.Documents.AsNoTracking().Where(d => d.Kind == kind && d.State == state && ids.Contains(d.SiteId))
-                .OrderByDescending(d => d.CreatedAt).Take(take).Select(d => new WorkRow(d.Id, d.Number, d.State, d.Site.Code, d.Supplier!.Name, d.SlipNo, d.Reason, d.AssignedTo.DisplayName, d.AssignedToId == scope.Member.Id, d.CreatedAt,
+                .OrderByDescending(d => d.CreatedAt).Take(take).Select(d => new WorkRow(d.Id, d.Number, d.State, d.Site.Code, d.Supplier!.Name, d.SlipNo, d.Reason, d.Party, d.AssignedTo.DisplayName, d.AssignedToId == scope.Member.Id, d.CreatedAt,
                     scope.Db.Postings.Any(p => scope.Db.Postings.Any(o => o.Id == p.ReversesId && o.DocumentId == d.Id)))).ToListAsync(cancel);
             var suppliers = kind == DocumentKind.Receipt ? await scope.Db.Suppliers.AsNoTracking().OrderBy(s => s.NameKey).Select(s => s.Name).Take(200).ToListAsync(cancel) : [];
             return new WorkList(kind, sites, await Rows(DocumentState.Draft, 50), await Rows(DocumentState.Posted, 15), suppliers, Ledger.Today(scope));
@@ -55,7 +83,8 @@ public sealed class StockWork(TenantGate gate)
         gate.RunAsync<Started>(caller, tenantId, NeedsFor(form.Kind, form.SiteId), async scope =>
         {
             var today = Ledger.Today(scope);
-            if (form.OccurredOn is not { } day || day > today || day < today.AddDays(-60)) return Error.Invalid("work_date", "OccurredOn");
+            // A reservation starts now. The others may be entered some days after they happened.
+            if ((form.Kind == DocumentKind.Hold ? today : form.OccurredOn) is not { } day || day > today || day < today.AddDays(-60)) return Error.Invalid("work_date", "OccurredOn");
             var note = Variants.Clean(form.Note);
             if (note.Length > 300) return Error.Invalid("note_long", "Note");
             if (form.Kind == DocumentKind.Issue)
@@ -65,6 +94,15 @@ public sealed class StockWork(TenantGate gate)
                 var issue = await Ledger.NewDocumentAsync(scope, DocumentKind.Issue, form.SiteId, day, cancel);
                 (issue.Reason, issue.Note) = (form.Reason, note.Length > 0 ? note : null);
                 return new Started(issue.Id, DocumentState.Draft, false);
+            }
+            if (form.Kind == DocumentKind.Hold)
+            {
+                var party = Variants.Clean(form.Party);
+                if (party.Length > 100) return Error.Invalid("party_long", "Party");
+                if (form.DueOn is not { } until || until < today || until > today.AddDays(365)) return Error.Invalid("hold_date", "DueOn");
+                var hold = await Ledger.NewDocumentAsync(scope, DocumentKind.Hold, form.SiteId, day, cancel);
+                (hold.Party, hold.DueOn, hold.Note) = (party.Length > 0 ? party : null, until, note.Length > 0 ? note : null);
+                return new Started(hold.Id, DocumentState.Draft, false);
             }
 
             var name = Variants.Clean(form.Supplier);
@@ -95,6 +133,7 @@ public sealed class StockWork(TenantGate gate)
             var items = (await Items.RowsAsync(scope.Db.Skus.Where(s => ids.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
             var packs = await Items.PacksAsync(scope.Db, ids, cancel);
             var stock = await StockViews.AmountsAsync(scope, ids, document.SiteId, null, cancel);
+            var sources = await SourcesAsync(scope, document, cancel);
             // Two packs of one item share one stock, so each line shows what is left after the lines above it.
             var hidden = await Counts.HiddenAsync(scope, document.SiteId, cancel);
             var running = ids.ToDictionary(i => i, i => stock.GetValueOrDefault(i));
@@ -102,12 +141,14 @@ public sealed class StockWork(TenantGate gate)
             foreach (var line in lines)
             {
                 var before = running[line.SkuId];
-                running[line.SkuId] = before + (document.Kind == DocumentKind.Receipt ? 1 : -1) * (line.Quantity ?? 0);
-                views.Add(new(line.Id, line.LineNo, items[line.SkuId], packs[line.SkuId].Single(p => p.Id == line.PackId), line.Entered, line.Quantity, hidden.Contains(line.SkuId) ? null : before, hidden.Contains(line.SkuId) ? null : running[line.SkuId]));
+                running[line.SkuId] = new(before.OnHand + Changes(document.Kind, line).Sum(c => c.Delta), before.Reserved + Changes(document.Kind, line).Sum(c => c.Reserved));
+                views.Add(new(line.Id, line.LineNo, items[line.SkuId], packs[line.SkuId].Single(p => p.Id == line.PackId), line.Entered, line.Quantity, hidden.Contains(line.SkuId) ? null : before, hidden.Contains(line.SkuId) ? null : running[line.SkuId],
+                    sources?.SingleOrDefault(s => IsFor(s, line))?.Left));
             }
-            var replaces = document.ReplacesId is not { } old ? null : await scope.Db.Documents.Where(d => d.Id == old).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleAsync(cancel);
+            Task<DocumentLink?> Link(Guid? id) => id is null ? Task.FromResult<DocumentLink?>(null) : scope.Db.Documents.Where(d => d.Id == id).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleOrDefaultAsync(cancel);
             return new DraftView(document.Id, document.Kind, document.Number, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active), document.AssignedTo.DisplayName, document.AssignedToId == scope.Member.Id,
-                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), replaces, running.Any(r => r.Value < 0 && !hidden.Contains(r.Key)));
+                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.Party, document.DueOn, await Link(document.ParentId), document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), await Link(document.ReplacesId),
+                running.Any(r => r.Value.Available < 0 && !hidden.Contains(r.Key)), sources?.Any(s => lines.Where(l => IsFor(s, l)).Sum(l => l.Quantity ?? 0) > s.Left) == true);
         }, cancel);
 
     /// <summary>
@@ -229,12 +270,13 @@ public sealed class StockWork(TenantGate gate)
                 if (Variants.Clean(separateReason) is not { Length: > 0 and <= 300 } why) return Error.Conflict("looks_received", "SeparateReason", [.. alike.Select(a => a.Number)]);
                 document.SeparateReason = why;
             }
-            var sign = document.Kind == DocumentKind.Receipt ? 1 : -1;
-            var posting = await Ledger.PostAsync(scope, document, commandKey, [.. lines.Select(l => new StockChange(l, sign * l.Quantity!.Value))], null, cancel);
+            if (document.Kind == DocumentKind.Hold && document.DueOn < Ledger.Today(scope)) return Error.Conflict("hold_date");
+            if (document.Kind == DocumentKind.Hold) scope.Db.Holds.AddRange(lines.Select(l => Reservations.NewHold(document.Id, l, Ledger.EndOf(scope, document.DueOn!.Value))));
+            var posting = await Ledger.PostAsync(scope, document, commandKey, [.. lines.SelectMany(l => Changes(document.Kind, l))], null, cancel);
             if (!posting.Ok) return posting.Error!;
             document.Version++;
             Ledger.Remember(scope, commandKey, fingerprint, documentId);
-            scope.Audit(document.Kind == DocumentKind.Receipt ? "stock.received" : "stock.issued", document.Number, ("rows", $"{lines.Count}"));
+            scope.Audit(document.Kind switch { DocumentKind.Receipt => "stock.received", DocumentKind.Hold => "stock.reserved", _ => "stock.issued" }, document.Number, ("rows", $"{lines.Count}"));
             return documentId;
         }, cancel);
 
@@ -259,14 +301,15 @@ public sealed class StockWork(TenantGate gate)
             if (await scope.Db.Postings.AnyAsync(p => p.ReversesId == posting.Id, cancel)) return Error.Conflict("already_cancelled");
             if (scope.Settings.SeparateReviewer && posting.ActorId == scope.Member.Id) return Error.Conflict("other_person_needed");
 
-            var moved = await scope.Db.Movements.AsNoTracking().Where(m => m.PostingId == posting.Id).ToDictionaryAsync(m => m.LineId, m => m.Delta, cancel);
+            var moved = await scope.Db.Movements.AsNoTracking().Where(m => m.PostingId == posting.Id).ToListAsync(cancel);
             var lines = await scope.Db.DocumentLines.AsNoTracking().Where(l => l.DocumentId == documentId && !l.Removed).OrderBy(l => l.LineNo).ToListAsync(cancel);
             var opposite = await Ledger.NewDocumentAsync(scope, DocumentKind.Reversal, original.SiteId, Ledger.Today(scope), cancel);
             opposite.Reason = why;
-            var changes = lines.Select((l, i) => new StockChange(Ledger.NewLine(scope, opposite, i + 1, l.SkuId, l.PackId, l.Factor, l.LocationId, l.Entered), -moved[l.Id])).ToList();
-            scope.Db.DocumentLines.AddRange(changes.Select(c => c.Line));
+            var copies = lines.Select((l, i) => (Old: l.Id, New: Ledger.NewLine(scope, opposite, i + 1, l.SkuId, l.PackId, l.Factor, l.LocationId, l.Entered, l.HoldId))).ToDictionary(c => c.Old, c => c.New);
+            var changes = moved.Select(m => new StockChange(copies[m.LineId], -m.Delta, -m.ReservedDelta, m.HoldId, m.LocationId)).ToList();
+            scope.Db.DocumentLines.AddRange(copies.Values);
             var undone = await Ledger.PostAsync(scope, opposite, commandKey, changes, posting.Id, cancel);
-            if (!undone.Ok) return undone.Error is { Code: "not_enough" } gone ? gone with { Code = "goods_gone" } : undone.Error!;
+            if (!undone.Ok) return undone.Error is { Code: "not_enough" or "only_reserved_left" } gone ? gone with { Code = "goods_gone" } : undone.Error!;
             await ReleaseSlipAsync(scope, documentId, cancel);
             Ledger.Remember(scope, commandKey, fingerprint, opposite.Id);
             scope.Audit("stock.cancelled", original.Number, ("note", why), ("by", opposite.Number));
@@ -279,9 +322,9 @@ public sealed class StockWork(TenantGate gate)
         {
             var original = await LockDocumentAsync(scope, documentId, cancel);
             if (Refuse(scope, original) is { } refused) return refused;
-            if (!await scope.Db.Postings.AnyAsync(p => scope.Db.Postings.Any(o => o.Id == p.ReversesId && o.DocumentId == documentId), cancel)) return Error.Conflict("cannot_replace");
+            if (original!.ParentId is not null || !await scope.Db.Postings.AnyAsync(p => scope.Db.Postings.Any(o => o.Id == p.ReversesId && o.DocumentId == documentId), cancel)) return Error.Conflict("cannot_replace");
             if (await scope.Db.Documents.Where(d => d.ReplacesId == documentId && d.State != DocumentState.Void).Select(d => (Guid?)d.Id).SingleOrDefaultAsync(cancel) is { } existing) return existing;
-            if (original!.SlipNo is { } slip && await ClaimedAsync(scope, original.SupplierId!.Value, slip, cancel) is { } other) return Error.Conflict("slip_taken", names: [other.Number]);
+            if (original.SlipNo is { } slip && await ClaimedAsync(scope, original.SupplierId!.Value, slip, cancel) is { } other) return Error.Conflict("slip_taken", names: [other.Number]);
             var draft = await Ledger.NewDocumentAsync(scope, original.Kind, original.SiteId, original.OccurredOn, cancel);
             (draft.ReplacesId, draft.SupplierId, draft.SlipNo, draft.Reason, draft.Note) = (documentId, original.SupplierId, original.SlipNo, original.Reason, original.Note);
             Claim(scope, draft);
@@ -289,6 +332,27 @@ public sealed class StockWork(TenantGate gate)
             scope.Db.DocumentLines.AddRange(lines.Select((l, i) => Ledger.NewLine(scope, draft, i + 1, l.SkuId, l.PackId, l.Factor, l.LocationId, l.Entered)));
             return draft.Id;
         }, cancel);
+
+    /// <summary>What one line does to stock when its document is saved.</summary>
+    private static IEnumerable<StockChange> Changes(DocumentKind kind, DocumentLine line)
+    {
+        var amount = line.Quantity ?? 0;
+        yield return kind switch
+        {
+            DocumentKind.Receipt => new(line, amount),
+            DocumentKind.Hold => new(line, 0, amount, line.Id),
+            _ => new(line, -amount, line.HoldId is null ? 0 : -amount, line.HoldId),
+        };
+    }
+
+    private static bool IsFor(SourceLine source, DocumentLine line) => source.SkuId == line.SkuId && source.HoldId == line.HoldId;
+
+    /// <summary>Nothing when the draft stands on its own. Otherwise only the goods of the earlier document may go on it.</summary>
+    private static async Task<IReadOnlyList<SourceLine>?> SourcesAsync(TenantScope scope, Document document, CancellationToken cancel)
+    {
+        if (document.ParentId is not { } parent) return null;
+        return await scope.Db.Holds.AsNoTracking().Where(h => h.DocumentId == parent && h.Remaining > 0).OrderBy(h => h.Id).Select(h => new SourceLine(h.SkuId, h.Remaining, h.Id)).ToListAsync(cancel);
+    }
 
     /// <summary>
     /// A scanner types into whichever field has the cursor. Without this check, scanning the next box while a quantity
@@ -302,15 +366,17 @@ public sealed class StockWork(TenantGate gate)
         var pack = await scope.Db.Packs.AsNoTracking().Include(p => p.Sku).SingleOrDefaultAsync(p => p.Id == packId, cancel);
         if (pack is null) return Error.NotFound;
         if (document.Kind == DocumentKind.Receipt && !pack.Sku.Active) return Error.Conflict("item_not_received", names: [pack.Sku.Code]);
+        var source = (await SourcesAsync(scope, document, cancel))?.Where(s => s.SkuId == pack.SkuId).ToList();
+        if (source is { Count: 0 }) return Error.Conflict("not_on_source", names: [pack.Sku.Code]);
         var lines = await scope.Db.DocumentLines.Where(l => l.DocumentId == document.Id).ToListAsync(cancel);
-        if (lines.SingleOrDefault(l => l.PackId == packId && !l.Removed) is { } there)
+        if (lines.FirstOrDefault(l => l.PackId == packId && !l.Removed) is { } there)
         {
             if (!document.ScanAddsOne || text.Length == 0) return new ScanResult(ScanOutcome.AlreadyThere, there.Id, text, [], []);
             (there.Entered, there.Quantity) = ((there.Entered ?? 0) + 1, ((there.Entered ?? 0) + 1) * there.Factor);
             return new ScanResult(ScanOutcome.AddedOne, there.Id, text, [], []);
         }
         if (lines.Count >= MostLines) return Error.Conflict("work_full");
-        var line = Ledger.NewLine(scope, document, lines.Select(l => l.LineNo).DefaultIfEmpty(0).Max() + 1, pack.SkuId, packId, pack.Factor, await Ledger.SellableAsync(scope.Db, document.SiteId, cancel), document.ScanAddsOne && text.Length > 0 ? 1 : null);
+        var line = Ledger.NewLine(scope, document, lines.Select(l => l.LineNo).DefaultIfEmpty(0).Max() + 1, pack.SkuId, packId, pack.Factor, await Ledger.SellableAsync(scope.Db, document.SiteId, cancel), document.ScanAddsOne && text.Length > 0 ? 1 : null, source?[0].HoldId);
         scope.Db.DocumentLines.Add(line);
         return new ScanResult(document.ScanAddsOne && text.Length > 0 ? ScanOutcome.AddedOne : ScanOutcome.Added, line.Id, text, [], []);
     }
@@ -350,7 +416,7 @@ public sealed class StockWork(TenantGate gate)
     /// <summary>A document at a site this person cannot see does not exist for them. Otherwise say which right is missing.</summary>
     private static Error? Refuse(TenantScope scope, Document? document)
     {
-        if (document is null || document.Kind is not (DocumentKind.Receipt or DocumentKind.Issue) || !scope.Can(Permissions.ReadStock, document.SiteId)) return Error.NotFound;
+        if (document is null || !Kinds.Contains(document.Kind) || !scope.Can(Permissions.ReadStock, document.SiteId)) return Error.NotFound;
         if (!scope.Can(PermissionFor(document.Kind), document.SiteId)) return new Error(ErrorKind.Forbidden, "permission_needed", PermissionFor(document.Kind));
         return scope.Settings.Modules.Contains(ModuleFor(document.Kind)) ? null : new Error(ErrorKind.Forbidden, "module_off", ModuleFor(document.Kind));
     }
