@@ -1,6 +1,6 @@
 <Frame Shell="Shell" Site="View.Site" Title="@($"{Lang.Kind(View.Kind)} {View.Number}")">
     <Done Code="@Done" />
-    <Problem Error="Error" LinkToField="false" Title="@(Error?.Code is "aside_note" or "aside_nothing" ? null : L("Not cancelled", "Belum dibatalkan"))" />
+    <Problem Error="Error" LinkToField="false" Title="@(Elsewhere ? null : L("Not cancelled", "Belum dibatalkan"))" />
     @if (View.CancelledBy is { } by)
     {
         <section class="tray">
@@ -55,6 +55,34 @@
         <h2>@L("What followed", "Kelanjutannya")</h2>
         <Related Shell="Shell" Events="View.Later" />
     }
+    @if (View.MayReturn)
+    {
+        <details class="more" id="return" open="@(Error?.Code is "return_reason" or "return_done")">
+            <summary>@L("The customer brings goods back", "Pelanggan mengembalikan barang")</summary>
+            <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/return">
+                <AntiforgeryToken />
+                <p>@L("They wait aside until someone has checked them. Nothing goes back on sale by itself.", "Barang disisihkan dulu sampai diperiksa. Tidak ada yang langsung dijual lagi.")</p>
+                <Field Name="ReturnReason" Label="@L("Why did they bring it back?", "Mengapa dikembalikan?")" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Count what came back", "Hitung yang kembali")</button>
+            </form>
+        </details>
+    }
+    @if (View.Exchange is { } exchange)
+    {
+        <p>@L("Part of", "Bagian dari") <a href="/b/@Shell.TenantId/exchanges/@exchange.Id">@L("exchange", "penukaran") @exchange.Number</a></p>
+    }
+    else if (View.MayExchange)
+    {
+        <details class="more" open="@(Error?.Field is "Wanted" or "WantedAmount")">
+            <summary>@L("The customer wants something else for it", "Pelanggan ingin menukarnya")</summary>
+            <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/exchange">
+                <AntiforgeryToken />
+                <Field Name="Wanted" Label="@L("Scan the item they want", "Pindai barang yang diinginkan")" Hint="@L("The exact size and color. A code or item code works too.", "Ukuran dan warna yang tepat. Bisa juga kode barang.")" Error="Error" autocomplete="off" autocapitalize="off" spellcheck="false" required />
+                <Field Name="WantedAmount" Label="@L("How many units?", "Berapa satuan?")" Value="1" Error="Error" inputmode="decimal" autocomplete="off" required />
+                <button class="secondary">@L("Start the exchange", "Mulai penukaran")</button>
+            </form>
+        </details>
+    }
     @if (View.MaySetAside)
     {
         <details class="more" open="@(Error?.Code is "aside_note" or "aside_nothing")">
@@ -69,7 +97,7 @@
     }
     @if (View.MayCancel)
     {
-        <details class="more" open="@(Error is not null and not { Code: "aside_note" or "aside_nothing" })">
+        <details class="more" open="@(Error is not null && !Elsewhere)">
             <summary>@L("Cancel this document", "Batalkan dokumen ini")</summary>
             <form method="post" action="/b/@Shell.TenantId/documents/@View.Id/cancel">
                 <AntiforgeryToken />
@@ -89,5 +117,7 @@
     [Parameter] public string? Done { get; set; }
     [Parameter] public Error? Error { get; set; }
 
+    /// <summary>The refused form was one of the others on this page, not the cancellation.</summary>
+    private bool Elsewhere => Error is { Code: "aside_note" or "aside_nothing" or "return_reason" or "return_done" or "exchange_item" } or { Field: "WantedAmount" };
     private string Url(DocumentLink link) => $"/b/{Shell.TenantId}/documents/{link.Id}";
 }

@@ -21,7 +21,7 @@ public sealed class Location : TenantRow
     public bool Active { get; set; } = true;
 }
 
-public enum DocumentKind { Opening, Receipt, Issue, Adjustment, Reversal, Hold, Unhold, Rehold, Move, Transfer, Arrival, Restock, SupplierReturn, WriteOff }
+public enum DocumentKind { Opening, Receipt, Issue, Adjustment, Reversal, Hold, Unhold, Rehold, Move, Transfer, Arrival, Return, Restock, SupplierReturn, WriteOff }
 public enum DocumentState { Draft, Posted, Void }
 
 /// <summary>Refused goods never entered the shop. They are written down, but stock does not change.</summary>
@@ -68,12 +68,35 @@ public sealed class Document : TenantRow
     public Guid? ToSiteId { get; set; }
     /// <summary>The purchase order this delivery belongs to. Empty when the shop bought without one.</summary>
     public Guid? OrderId { get; set; }
+    /// <summary>The exchange these goods are handed over or reserved for.</summary>
+    public Guid? ExchangeId { get; set; }
     public int Version { get; set; } = 1;
     public Membership CreatedBy { get; set; } = null!;
     public Membership AssignedTo { get; set; } = null!;
     public Site Site { get; set; } = null!;
     public Site? ToSite { get; set; }
     public Supplier? Supplier { get; set; }
+}
+
+/// <summary>
+/// A customer brought something back and wants another item for it. The two halves are ordinary documents. This keeps
+/// them together, so a missing replacement is not forgotten.
+/// </summary>
+public sealed class Exchange : TenantRow
+{
+    public Guid Id { get; set; }
+    public required string Number { get; set; }
+    public Guid ReturnId { get; set; }
+    public Guid SkuId { get; set; }
+    public decimal Quantity { get; set; }
+    public Guid CreatedById { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>Set when the customer no longer waits. A finished exchange needs no mark, because the handed-over goods show it.</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+    public string? Reason { get; set; }
+    public Document Return { get; set; } = null!;
+    public Sku Sku { get; set; } = null!;
+    public Membership CreatedBy { get; set; } = null!;
 }
 
 public sealed class Supplier : TenantRow
@@ -116,6 +139,8 @@ public sealed class DocumentLine : TenantRow
     public Guid? SourceLineId { get; set; }
     /// <summary>The order line these goods count towards. Later decisions about them keep it, so the order always knows.</summary>
     public Guid? OrderLineId { get; set; }
+    /// <summary>The delivery that goods from the shelf or a customer came from, named when they go back to the supplier.</summary>
+    public Guid? OriginLineId { get; set; }
     /// <summary>The reservation this line takes goods from, or gives back.</summary>
     public Guid? HoldId { get; set; }
     public Document Document { get; set; } = null!;

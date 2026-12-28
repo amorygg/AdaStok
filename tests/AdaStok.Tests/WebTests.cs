@@ -355,7 +355,7 @@ public sealed class SurfaceTests(TestDatabase db)
 
         foreach (var route in routes)
         {
-            var path = Regex.Replace(route.Replace("{tenant:guid}", business[3..]).Replace("{change:regex(^(close|reopen)$)}", "close").Replace("{change:regex(^(suspend|restore)$)}", "suspend"),
+            var path = Regex.Replace(Regex.Replace(route.Replace("{tenant:guid}", business[3..]), @"\{\w+:regex\(\^\(([\w-]+)\|[^)]*\)\$\)\}", "$1"),
                 @"\{\w+:guid\}", Guid.NewGuid().ToString()).Replace("{row:int}", "2").Replace("{token}", "x.y");
             // The page left over from the last answer has no form for this address, so no token is sent.
             if (path.EndsWith("/imports/new")) await ani.UploadAsync(path, "a.csv", "Kode,Qty\nA,1", ("CountedOn", "2026-01-01"));
@@ -1043,6 +1043,55 @@ public sealed class WorkPageTests(TestDatabase db)
         Assert.Contains("24 will not come", ani.Text);
         await ani.GoAsync(business + "/suppliers");
         Assert.Contains("Toko Sumber", ani.Text);
+    }
+
+    [Fact]
+    public async Task A_shirt_comes_back_and_is_exchanged_for_another_size()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Baju", "clothing");
+        await ani.GoAsync(business + "/catalog/new");
+        await ani.SubmitAsync(business + "/catalog/new", ("Name", "Kaos polos"), ("Code", "KAOS"), ("size", "M, L"), ("color", "Merah"));
+        foreach (var size in new[] { "M", "L" })
+        {
+            await ani.GoAsync($"{business}/stock?find=KAOS-{size}-MERAH");
+            await ani.SubmitAsync(ani.Path.Split('?')[0] + "/correct", ("Counted", "5"), ("Reason", "Opening"));
+        }
+        const string medium = "KAOS-M-MERAH", large = "KAOS-L-MERAH";
+
+        await ani.GoAsync(business + "/issue");
+        await ani.SubmitAsync(business + "/issue", ("Reason", "sale"));
+        var issue = ani.Path;
+        await ani.SubmitAsync(issue + "/scan", ("Text", medium));
+        await ani.SubmitAsync(issue.Split('?')[0] + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "2"), ("Next", "review"));
+        await ani.SubmitAsync(issue.Split('?')[0] + "/confirm");
+
+        await ani.GoAsync(business + "/returns?find=" + medium);
+        Assert.Contains("Kaos polos, size M, color Merah", ani.Text);
+        await ani.ClickAsync("OUT-0001");
+        var sale = ani.Path.Split('?')[0].Split('#')[0];
+        await ani.SubmitAsync(sale + "/return", ("ReturnReason", ""));
+        Assert.Contains("Write why the customer brought it back", ani.Text);
+        await ani.SubmitAsync(sale + "/return", ("ReturnReason", "Too small"));
+        Assert.Contains("2 pieces of this sale can come back", ani.Text);
+        var draft = ani.Path;
+        await ani.SubmitAsync(draft + "/quantities", (ani.Page.QuerySelector(".lines input")!.GetAttribute("name")!, "1"), ("Next", "review"));
+        Assert.Contains("1 piece set aside to be checked", ani.Text);
+        await ani.SubmitAsync(draft + "/confirm");
+        var back = ani.Path.Split('?')[0];
+        await ani.SubmitAsync(back + "/exchange", ("Wanted", "kaos"));
+        Assert.Contains("No active item is called kaos", ani.Text);
+        await ani.SubmitAsync(back + "/exchange", ("Wanted", large));
+        Assert.Contains("The replacement is here", ani.Text);
+        Assert.Contains("size L", ani.Text);
+        var exchange = ani.Path;
+        await ani.SubmitAsync(exchange + "/hand-over");
+        var handOver = ani.Path;
+        await ani.GoAsync(handOver + "/review");
+        await ani.SubmitAsync(handOver + "/confirm");
+        await ani.ClickAsync("exchange EXC-0001");
+        Assert.Contains("Finished", ani.Text);
+        await ani.GoAsync(business + "/set-aside");
+        Assert.Contains("1 piece, Kaos polos, size M, color Merah", ani.Text);
     }
 
     private static async Task TurnOnAsync(Browser browser, string business, params string[] modules)

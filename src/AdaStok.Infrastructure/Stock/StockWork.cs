@@ -32,7 +32,7 @@ public readonly record struct Figures(decimal OnHand, decimal Reserved, decimal 
 /// </summary>
 public sealed record DraftLine(Guid Id, int LineNo, ItemRow Item, PackView Pack, decimal? Entered, decimal? Quantity, Condition Condition, PlaceView? At, Figures? Before, Figures? After, decimal? Left, Guid? HoldId = null, Guid? SourceLineId = null);
 public sealed record DraftView(Guid Id, DocumentKind Kind, string Number, SiteView Site, PlaceView Place, PlaceView? To, SiteView? ToSite, bool ManyPlaces, string AssignedTo, bool Mine, int Version, DateOnly OccurredOn, string? Supplier, string? SlipNo, string? Reason, string? Note,
-    string? Party, DateOnly? DueOn, DocumentLink? Parent, (Guid Id, string Number)? Order, bool ScanAddsOne, IReadOnlyList<DraftLine> Lines, IReadOnlyList<DocumentLink> LooksLike, DocumentLink? Replaces, bool NotEnough, bool TooMuch, bool BlankIsLater);
+    string? Party, DateOnly? DueOn, DocumentLink? Parent, (Guid Id, string Number)? Order, Guid? ExchangeId, bool ScanAddsOne, IReadOnlyList<DraftLine> Lines, IReadOnlyList<DocumentLink> LooksLike, DocumentLink? Replaces, bool NotEnough, bool TooMuch, bool BlankIsLater);
 
 public enum ScanOutcome { Added, AlreadyThere, AddedOne, Repeated, Choose, Unknown }
 public sealed record ScanResult(ScanOutcome Outcome, Guid? LineId, string Text, IReadOnlyList<Match> Choices, IReadOnlyList<Match> Similar, Condition Condition = Condition.Good);
@@ -200,7 +200,7 @@ public sealed partial class StockWork(TenantGate gate)
             Task<DocumentLink?> Link(Guid? id) => id is null ? Task.FromResult<DocumentLink?>(null) : scope.Db.Documents.Where(d => d.Id == id).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).SingleOrDefaultAsync(cancel);
             return new DraftView(document.Id, document.Kind, document.Number, new(document.SiteId, document.Site.Code, document.Site.Name, document.Site.Active),
                 places[document.PlaceId!.Value], document.ToPlaceId is { } to ? places.GetValueOrDefault(to) : null, document.ToSite is null ? null : new(document.ToSite.Id, document.ToSite.Code, document.ToSite.Name, document.ToSite.Active), places.Values.Count(p => p is { Kind: LocationKind.Sellable, Active: true }) > 1, document.AssignedTo.DisplayName, document.AssignedToId == scope.Member.Id,
-                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.Party, document.DueOn, await Link(document.ParentId), document.OrderId is { } on ? (on, await scope.Db.PurchaseOrders.Where(o => o.Id == on).Select(o => o.Number).SingleAsync(cancel)) : null, document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), await Link(document.ReplacesId),
+                document.Version, document.OccurredOn, document.Supplier?.Name, document.SlipNo, document.Reason, document.Note, document.Party, document.DueOn, await Link(document.ParentId), document.OrderId is { } on ? (on, await scope.Db.PurchaseOrders.Where(o => o.Id == on).Select(o => o.Number).SingleAsync(cancel)) : null, document.ExchangeId, document.ScanAddsOne, views, await LooksLikeAsync(scope, document, lines, cancel), await Link(document.ReplacesId),
                 running.Any(r => r.Value.Available < 0 && places[r.Key.LocationId].Kind != LocationKind.Transit && !hidden.Contains(r.Key.SkuId)), views.Where(v => v.Left is not null && v.Condition != Condition.Refused).GroupBy(v => (v.Item.Id, v.HoldId, v.SourceLineId)).Any(g => g.Sum(v => v.Quantity ?? 0) > g.First().Left), WorkRules.StartsFilled(document));
         }, cancel);
 
@@ -209,6 +209,7 @@ public sealed partial class StockWork(TenantGate gate)
     {
         DocumentKind.Receipt => document.PlaceId!.Value,
         DocumentKind.Arrival => document.ToPlaceId!.Value,
+        DocumentKind.Return => document.PlaceId!.Value,
         _ => line.LocationId,
     };
 

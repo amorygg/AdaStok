@@ -141,7 +141,8 @@ public sealed partial class StockWork
             return new ScanResult(ScanOutcome.AddedOne, there.Id, text, [], []);
         }
         if (lines.Count >= MostLines) return Error.Conflict("work_full");
-        var from = source?.FirstOrDefault();
+        // One sale can hold an item twice, in boxes and in pieces. The part with the most left takes a new line.
+        var from = source?.MaxBy(s => s.Left);
         Guid? aside = condition == Condition.Damaged ? await Places.QuarantineAsync(scope.Db, document.SiteId, cancel) : null;
         // A damaged piece of a delivery starts in the set-aside place. One from a transfer goes there from the truck.
         var at = document.ToPlaceId is null && aside is { } straight ? straight : from?.LocationId ?? document.PlaceId!.Value;

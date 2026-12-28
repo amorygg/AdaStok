@@ -78,7 +78,7 @@ public sealed class Reservations(TenantGate gate, StockWork work)
             var open = await scope.Db.Holds.AsNoTracking().Where(h => h.DocumentId == documentId && h.Remaining > 0).OrderBy(h => h.Id).ToListAsync(cancel);
             if (open.Count == 0) return Error.Conflict("hold_empty");
             var draft = await Ledger.NewDocumentAsync(scope, DocumentKind.Issue, hold.SiteId, Ledger.Today(scope), cancel, open[0].LocationId);
-            (draft.ParentId, draft.Party, draft.Reason) = (documentId, hold.Party, "sale");
+            (draft.ParentId, draft.Party, draft.Reason, draft.ExchangeId) = (documentId, hold.Party, "sale", hold.ExchangeId);
             var asked = await scope.Db.DocumentLines.AsNoTracking().Include(l => l.Pack).Where(l => l.DocumentId == documentId).ToDictionaryAsync(l => l.Id, l => l.Pack, cancel);
             var skus = open.Select(h => h.SkuId).ToList();
             var units = await scope.Db.Packs.AsNoTracking().Where(p => p.IsBase && skus.Contains(p.SkuId)).ToDictionaryAsync(p => p.SkuId, cancel);

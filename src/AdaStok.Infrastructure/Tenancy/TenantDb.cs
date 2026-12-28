@@ -39,6 +39,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Movement> Movements => Set<Movement>();
     public DbSet<Balance> Balances => Set<Balance>();
     public DbSet<Hold> Holds => Set<Hold>();
+    public DbSet<Exchange> Exchanges => Set<Exchange>();
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
     public DbSet<StockCount> StockCounts => Set<StockCount>();
@@ -273,6 +274,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ReplacesId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.ParentId }).OnDelete(DeleteBehavior.Restrict);
             b.Property(x => x.Party).HasMaxLength(100);
+            b.HasOne<Exchange>().WithMany().HasForeignKey(x => new { x.TenantId, x.ExchangeId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<PurchaseOrder>().WithMany().HasForeignKey(x => new { x.TenantId, x.OrderId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.ToSite).WithMany().HasForeignKey(x => new { x.TenantId, x.ToSiteId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.PlaceId }).OnDelete(DeleteBehavior.Restrict);
@@ -315,6 +317,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             Named(b.Property(x => x.Condition));
             b.HasOne(x => x.Document).WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Location>().WithMany().HasForeignKey(x => new { x.TenantId, x.ToLocationId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<DocumentLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.OriginLineId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<PurchaseLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.OrderLineId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<DocumentLine>().WithMany().HasForeignKey(x => new { x.TenantId, x.SourceLineId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
@@ -323,6 +326,18 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne<Hold>().WithMany().HasForeignKey(x => new { x.TenantId, x.HoldId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.DocumentId, x.LineNo }).IsUnique();
             b.HasIndex(x => new { x.TenantId, x.DocumentId, x.PackId, x.Condition, x.HoldId, x.SourceLineId }).IsUnique().AreNullsDistinct(false).HasFilter("NOT removed").HasDatabaseName("one_line_per_pack");
+        });
+        model.Entity<Exchange>(b =>
+        {
+            Owned(b, "exchanges");
+            b.ToTable(t => t.HasCheckConstraint("quantity_positive", "quantity > 0"));
+            b.Property(x => x.Number).HasMaxLength(20);
+            b.Property(x => x.Reason).HasMaxLength(300);
+            b.Property(x => x.Quantity).HasPrecision(20, 6);
+            b.HasOne(x => x.Return).WithMany().HasForeignKey(x => new { x.TenantId, x.ReturnId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => new { x.TenantId, x.CreatedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
         });
         model.Entity<Hold>(b =>
         {

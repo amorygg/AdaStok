@@ -7,6 +7,10 @@
     {
         <div><dt>@L("Customer", "Pelanggan")</dt><dd><strong>@ReservationsPage.Who(View.Party)</strong></dd></div>
     }
+    @if (View.Kind == DocumentKind.Return)
+    {
+        <div><dt>@L("Sold on", "Dijual lewat")</dt><dd><a href="/b/@Shell.TenantId/documents/@View.Parent!.Id">@Lang.Kind(View.Parent.Kind) @View.Parent.Number</a>. @View.Reason</dd></div>
+    }
     @if (View.Kind == DocumentKind.Issue)
     {
         <div><dt>@L("Reason", "Alasan")</dt><dd><strong>@IssueReason(View.Reason)</strong>@(View.Note is null ? "" : $". {View.Note}")@if (View.Parent is { } parent) { <text>, @L("from", "dari")</text> <a href="/b/@Shell.TenantId/documents/@parent.Id">@Lang.Kind(parent.Kind) @parent.Number</a> }</dd></div>
@@ -24,7 +28,7 @@
     {
         <div><dt>@L("Belongs to", "Bagian dari")</dt><dd><a href="/b/@Shell.TenantId/transfers/@View.Parent!.Id">@Lang.Kind(View.Parent.Kind) @View.Parent.Number</a>@(View.ManyPlaces ? L($", put on {Lang.Place(View.To!)}", $", disimpan di {Lang.Place(View.To!)}") : "")</dd></div>
     }
-    else if (View.ManyPlaces)
+    else if (View.ManyPlaces && View.Kind != DocumentKind.Return)
     {
         <div><dt>@L("Place", "Tempat")</dt><dd><strong>@Lang.Place(View.Place)</strong></dd></div>
     }
@@ -32,6 +36,7 @@
     {
         <div><dt>@L("Kept until", "Disimpan sampai")</dt><dd>@Day(View.DueOn!.Value)</dd></div>
     }
+    @if (View.ExchangeId is { } exchange) { <div><dt>@L("Exchange", "Penukaran")</dt><dd><a href="/b/@Shell.TenantId/exchanges/@exchange">@L("See what came back", "Lihat barang yang kembali")</a></dd></div> }
     <div><dt>@L("Date and number", "Tanggal dan nomor")</dt><dd>@Day(View.OccurredOn), @View.Number@(View.Replaces is null ? "" : $", {L("replaces", "menggantikan")} {View.Replaces.Number}")</dd></div>
 </dl>
 

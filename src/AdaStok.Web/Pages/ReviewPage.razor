@@ -18,9 +18,9 @@
                 <tr>
                     <th scope="row">@ItemLine.Name(line.Item) <span class="hint">@line.Item.Code</span></th>
                     <td data-label="@L("Entered", "Ditulis")">@(line.Entered is { } entered ? WorkText.Entry(entered, line.Pack, line.Pack.Factor, line.Item, Shell.Locale) : L("Nothing yet", "Belum diisi"))</td>
-                    <td data-label="@L("What changes", "Yang berubah")"><strong>@(line.Quantity > 0 ? WorkText.Effect(View, line, Shell.Locale) : View.BlankIsLater ? L("Not here yet, stays open", "Belum ada, tetap terbuka") : "")</strong></td>
+                    <td data-label="@L("What changes", "Yang berubah")"><strong>@(line.Quantity > 0 ? WorkText.Effect(View, line, Shell.Locale) : View.BlankIsLater ? View.Kind == DocumentKind.Return ? L("Not brought back", "Tidak dikembalikan") : L("Not here yet, stays open", "Belum ada, tetap terbuka") : "")</strong></td>
                     <td data-label="@WorkText.Watched(View)">
-                        @if (line.Condition != Condition.Good)
+                        @if (line.Condition != Condition.Good || View.Kind == DocumentKind.Return)
                         {
                             @L("No change", "Tidak berubah")
                         }

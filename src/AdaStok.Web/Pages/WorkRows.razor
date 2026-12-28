@@ -20,6 +20,7 @@
     private static string Text(WorkRow row) => row.Kind switch
     {
         DocumentKind.Receipt => $"{row.Supplier}, {(row.SlipNo is null ? L("no slip", "tanpa surat jalan") : $"{L("slip", "surat jalan")} {row.SlipNo}")}",
+        DocumentKind.Return => row.Party is null ? row.Reason ?? "" : $"{row.Party}, {row.Reason}",
         DocumentKind.Hold => ReservationsPage.Who(row.Party),
         DocumentKind.Transfer => L($"To {row.ToSite!.Name}", $"Ke {row.ToSite!.Name}"),
         DocumentKind.Arrival => L("Goods that arrived", "Barang yang tiba"),

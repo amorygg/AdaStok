@@ -34,6 +34,7 @@ public static class ServiceSetup
         services.AddSingleton<Places>();
         services.AddSingleton<Transfers>();
         services.AddSingleton<Orders>();
+        services.AddSingleton<Returns>();
         services.AddSingleton<Suppliers>();
         return services;
     }

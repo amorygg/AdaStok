@@ -133,6 +133,7 @@ app.MapCounts();
 app.MapReservations();
 app.MapMoves();
 app.MapOrders();
+app.MapReturns();
 app.Run();
 
 public partial class Program;

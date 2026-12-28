@@ -14,7 +14,7 @@ public sealed record NewBusiness(Guid FormKey, string Name, string Template, str
 /// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
 public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
-public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer, ApproveOrder, SendOrder, ReturnedOrder, DeliveryDue, DeliveryLate }
+public enum WorkKind { CountIt, ReviewCount, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer, ApproveOrder, SendOrder, ReturnedOrder, DeliveryDue, DeliveryLate, Return, Exchange }
 public sealed record WorkItem(WorkKind Kind, Guid Id, string Number, string SiteCode, string? Detail);
 
 public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, IReadOnlyList<WorkItem> Work, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
@@ -136,16 +136,20 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
             orders.AddRange((await Orders.OpenAsync(scope, null, cancel)).Where(o => o.Due <= day && (scope.Can(Permissions.Receive, o.Site.Id) || o.Late && scope.Can(Permissions.ManagePurchasing, o.Site.Id)))
                 .Select(o => new WorkItem(o.Late ? WorkKind.DeliveryLate : WorkKind.DeliveryDue, o.Id, o.Number, o.Site.Code, o.Supplier)));
         }
+        var returning = scope.Settings.Modules.Contains(Modules.Returns) ? (await StockViews.SitesAsync(scope, Permissions.StartReturn, cancel)).Select(s => s.Id).ToList() : [];
+        var exchanges = returning.Count == 0 ? [] : await Returns.OpenAsync(scope, returning, cancel);
         return
         [
             .. orders,
+            // Only the ones that can be finished now. The others wait on the returns page.
+            .. exchanges.Where(e => e.Ready).Select(e => new WorkItem(WorkKind.Exchange, e.Id, e.Number, e.SiteCode, e.Party ?? e.Wanted.Item.Name)),
             .. transfers.Where(t => scope.Can(Permissions.Move, t.To.Id)).Select(t => new WorkItem(WorkKind.Arriving, t.Id, t.Number, t.To.Code, t.From.Name)),
             .. transfers.Where(t => t.Late && !scope.Can(Permissions.Move, t.To.Id) && scope.Can(Permissions.Move, t.From.Id)).Select(t => new WorkItem(WorkKind.LateTransfer, t.Id, t.Number, t.From.Code, t.To.Name)),
             .. decide.Select(g => new WorkItem(WorkKind.Decide, g.Key.Id, "", g.Key.Code, $"{g.Count()}")),
             .. due.Where(d => scope.Can(Permissions.Reserve, d.SiteId)).Select(d => new WorkItem(WorkKind.HoldDue, d.Id, d.Number, d.Site, d.Party)),
             .. counts.Where(c => c.State == CountState.Counting && scope.Can(Permissions.SubmitCount, c.SiteId)).Select(c => new WorkItem(WorkKind.CountIt, c.Id, c.Number, c.Site, null)),
             .. counts.Where(c => c.State == CountState.Review && scope.Can(Permissions.ApproveAdjustment, c.SiteId)).Select(c => new WorkItem(WorkKind.ReviewCount, c.Id, c.Number, c.Site, c.Counter)),
-            .. drafts.Where(d => scope.Can(WorkRules.Permission(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind switch { DocumentKind.Receipt => WorkKind.Receive, DocumentKind.Hold => WorkKind.Reserve, DocumentKind.Move or DocumentKind.Transfer or DocumentKind.Arrival => WorkKind.Move, _ => WorkKind.Issue }, d.Id, d.Number, d.Site, d.Supplier ?? d.Party)),
+            .. drafts.Where(d => scope.Can(WorkRules.Permission(d.Kind), d.SiteId)).Select(d => new WorkItem(d.Kind switch { DocumentKind.Receipt => WorkKind.Receive, DocumentKind.Hold => WorkKind.Reserve, DocumentKind.Move or DocumentKind.Transfer or DocumentKind.Arrival => WorkKind.Move, DocumentKind.Return => WorkKind.Return, _ => WorkKind.Issue }, d.Id, d.Number, d.Site, d.Supplier ?? d.Party)),
         ];
     }
 }

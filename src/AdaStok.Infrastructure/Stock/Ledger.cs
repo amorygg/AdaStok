@@ -22,7 +22,7 @@ internal static class Ledger
     {
         [DocumentKind.Opening] = "OPN", [DocumentKind.Receipt] = "IN", [DocumentKind.Issue] = "OUT", [DocumentKind.Adjustment] = "ADJ", [DocumentKind.Reversal] = "REV",
         [DocumentKind.Hold] = "RSV", [DocumentKind.Unhold] = "RLS", [DocumentKind.Rehold] = "RSM",
-        [DocumentKind.Move] = "MOV", [DocumentKind.Transfer] = "TRF", [DocumentKind.Arrival] = "ARR", [DocumentKind.Restock] = "BTS", [DocumentKind.SupplierReturn] = "SUP", [DocumentKind.WriteOff] = "WOF",
+        [DocumentKind.Move] = "MOV", [DocumentKind.Transfer] = "TRF", [DocumentKind.Arrival] = "ARR", [DocumentKind.Return] = "RET", [DocumentKind.Restock] = "BTS", [DocumentKind.SupplierReturn] = "SUP", [DocumentKind.WriteOff] = "WOF",
     };
 
     public static bool LooksLikeNumber(string text) => text.ToUpperInvariant().Split('-') is [var prefix, var digits] && Prefixes.ContainsValue(prefix) && digits.Length > 0 && digits.All(char.IsAsciiDigit);
@@ -30,6 +30,7 @@ internal static class Ledger
     /// <summary>Numbers come from a counter row, so two people never get the same one and a discarded number is not reused.</summary>
     public static Task<string> NextNumberAsync(TenantScope scope, DocumentKind kind, CancellationToken cancel) => NextNumberAsync(scope, Prefixes[kind], cancel);
     public static Task<string> NextOrderNumberAsync(TenantScope scope, CancellationToken cancel) => NextNumberAsync(scope, "PO", cancel);
+    public static Task<string> NextExchangeNumberAsync(TenantScope scope, CancellationToken cancel) => NextNumberAsync(scope, "EXC", cancel);
     public static Task<string> NextCountNumberAsync(TenantScope scope, CancellationToken cancel) => NextNumberAsync(scope, "CNT", cancel);
 
     private static async Task<string> NextNumberAsync(TenantScope scope, string prefix, CancellationToken cancel)

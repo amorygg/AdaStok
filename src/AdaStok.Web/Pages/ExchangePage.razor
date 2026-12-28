@@ -1,0 +1,59 @@
+<Frame Shell="Shell" Site="View.Site" Title="@($"{L("Exchange", "Penukaran")} {View.Number}")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="@(Error?.Field is not null)" />
+    <section class="tray">
+        <h2>@(View.Done ? L("Finished", "Selesai") : View.ClosedAt is not null ? L("Closed without a replacement", "Ditutup tanpa pengganti") : View.MayHandOver || View.Available > 0 ? L("The replacement is here", "Penggantinya ada") : L("The replacement is not here yet", "Penggantinya belum ada"))</h2>
+        @if (View.ClosedAt is not null) { <p>@View.Reason</p> }
+        else if (!View.Done)
+        {
+            <p>@(View.Available switch
+            {
+                null => L("Its stock is hidden while you count it.", "Stoknya disembunyikan selama Anda menghitungnya."),
+                <= 0 => L("The goods that came back stay recorded. This exchange stays open until the replacement arrives.", "Barang yang kembali tetap tercatat. Penukaran ini tetap terbuka sampai penggantinya datang."),
+                { } n => L($"{Quantity(n, View.Wanted.BaseUnit, Shell.Locale)} available at {View.Site.Name}.", $"{Quantity(n, View.Wanted.BaseUnit, Shell.Locale)} siap jual di {View.Site.Name}."),
+            })</p>
+        }
+        @if (View.MayHandOver)
+        {
+            <form method="post" action="@Url("hand-over")">
+                <AntiforgeryToken />
+                <button class="primary">@L("Hand over the replacement", "Serahkan pengganti")</button>
+            </form>
+        }
+        @if (View.MayReserve)
+        {
+            <form method="post" action="@Url("keep")">
+                <AntiforgeryToken />
+                <button class="secondary">@L("Keep it for this customer", "Simpan untuk pelanggan ini")</button>
+            </form>
+        }
+    </section>
+    <dl class="facts">
+        @if (View.Party is not null) { <div><dt>@L("Customer", "Pelanggan")</dt><dd>@View.Party</dd></div> }
+        <div><dt>@L("Came back", "Kembali")</dt><dd><strong>@string.Join(", ", View.CameBack.Select(i => $"{Quantity(i.Remaining, i.Item.BaseUnit, Shell.Locale)} {ItemLine.Name(i.Item)} ({i.Item.Code})"))</strong>, <a href="/b/@Shell.TenantId/documents/@View.Return.Id">@Lang.Kind(View.Return.Kind) @View.Return.Number</a></dd></div>
+        <div><dt>@L("Wanted instead", "Diganti dengan")</dt><dd><strong>@Quantity(View.Quantity, View.Wanted.BaseUnit, Shell.Locale) @ItemLine.Name(View.Wanted) (@View.Wanted.Code)</strong>@(View.HandedOver > 0 && !View.Done ? L($", {Numbers.Format(View.HandedOver, Shell.Locale)} handed over", $", {Numbers.Format(View.HandedOver, Shell.Locale)} sudah diserahkan") : "")</dd></div>
+        <div><dt>@L("Started by", "Dimulai oleh")</dt><dd>@View.StartedBy, @At(View.StartedAt, Shell.TimeZone)</dd></div>
+    </dl>
+    <Related Shell="Shell" Events="View.Documents" />
+    @if (View.MayClose)
+    {
+        <details class="more" open="@(Error?.Field == "CloseReason" || Error?.Code == "exchange_open")">
+            <summary>@L("The customer no longer wants it", "Pelanggan tidak jadi menukar")</summary>
+            <form method="post" action="@Url("close")">
+                <AntiforgeryToken />
+                <Field Name="CloseReason" Label="@L("What was agreed?", "Apa yang disepakati?")" Error="Error" maxlength="300" required />
+                <button class="secondary">@L("Close the exchange", "Tutup penukaran")</button>
+            </form>
+        </details>
+    }
+    <p><a href="/b/@Shell.TenantId/returns">@L("All returns", "Semua retur")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ExchangeView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+
+    private string Url(string path) => $"/b/{Shell.TenantId}/exchanges/{View.Id}/{path}";
+}

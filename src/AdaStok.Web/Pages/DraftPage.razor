@@ -46,7 +46,7 @@
         }
         else
         {
-            @if (View.BlankIsLater) { <p>@L("Count what is really here. Leave a line empty if none of it came.", "Hitung yang benar-benar ada. Biarkan kosong jika belum ada yang datang.")</p> }
+            @if (View.BlankIsLater) { <p>@(View.Kind == DocumentKind.Return ? L("Check that the size and color match what was sold. Leave a line empty if none of it came back.", "Pastikan ukuran dan warnanya sama dengan yang dijual. Biarkan kosong jika tidak ada yang kembali.") : L("Count what is really here. Leave a line empty if none of it came.", "Hitung yang benar-benar ada. Biarkan kosong jika belum ada yang datang."))</p> }
             <form method="post" action="@Url("quantities")" data-stay>
                 <AntiforgeryToken />
                 @* Enter presses the first button of a form. This one only saves, so Enter can never remove a line. *@

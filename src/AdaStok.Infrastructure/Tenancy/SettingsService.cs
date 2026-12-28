@@ -70,7 +70,7 @@ public sealed class SettingsService(TenantGate gate)
     /// <summary>A feature with unfinished drafts cannot be switched off, because nobody could finish or discard them.</summary>
     private static async Task<Error?> OpenWorkAsync(TenantScope scope, BusinessSettings current, BusinessSettings next, CancellationToken cancel)
     {
-        var kinds = new[] { (Module: Modules.DirectReceipt, Kind: DocumentKind.Receipt), (Module: Modules.DirectIssue, Kind: DocumentKind.Issue), (Module: Modules.Reservations, Kind: DocumentKind.Hold), (Module: Modules.Transfers, Kind: DocumentKind.Transfer), (Module: Modules.Transfers, Kind: DocumentKind.Arrival) }
+        var kinds = new[] { (Module: Modules.DirectReceipt, Kind: DocumentKind.Receipt), (Module: Modules.DirectIssue, Kind: DocumentKind.Issue), (Module: Modules.Reservations, Kind: DocumentKind.Hold), (Module: Modules.Transfers, Kind: DocumentKind.Transfer), (Module: Modules.Transfers, Kind: DocumentKind.Arrival), (Module: Modules.Returns, Kind: DocumentKind.Return) }
             .Where(m => current.Has(m.Module) && !next.Has(m.Module)).Select(m => m.Kind).ToList();
         var noOrders = !next.Has(Modules.Purchasing);
         var open = await scope.Db.Documents.Where(d => d.State == DocumentState.Draft && (d.OrderId == null ? kinds.Contains(d.Kind) : noOrders)).OrderBy(d => d.Number).Select(d => d.Number).Take(5).ToListAsync(cancel);
@@ -83,6 +83,8 @@ public sealed class SettingsService(TenantGate gate)
             open.AddRange((await Orders.OpenAsync(scope, null, cancel)).Select(o => o.Number).Take(5));
             open.AddRange(await scope.Db.PurchaseOrders.Where(o => o.State == OrderState.Draft || o.State == OrderState.Waiting || o.State == OrderState.Approved).OrderBy(o => o.Number).Select(o => o.Number).Take(5).ToListAsync(cancel));
         }
+        if (current.Has(Modules.Returns) && !next.Has(Modules.Returns))
+            open.AddRange((await Returns.OpenAsync(scope, await scope.Db.Sites.Select(s => s.Id).ToListAsync(cancel), cancel)).Select(e => e.Number).Take(5));
         if (current.Has(Modules.Transfers) && !next.Has(Modules.Transfers))
             open.AddRange((await Transfers.OpenAsync(scope, null, cancel)).Select(t => t.Number).Take(5));
         return open.Count > 0 ? Error.Conflict("open_work", names: open) : null;

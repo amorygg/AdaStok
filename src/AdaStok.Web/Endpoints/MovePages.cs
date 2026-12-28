@@ -50,7 +50,7 @@ internal static class MovePages
         changes.MapPost("/set-aside/{line:guid}", async (Guid tenant, Guid line, IFormCollection form, HttpContext http, SetAside aside, CancellationToken cancel) =>
         {
             DocumentKind? outcome = Enum.TryParse<DocumentKind>(form["Outcome"], out var chosen) ? chosen : null;
-            var visit = await aside.DecideAsync(http.User.Caller(), tenant, line, outcome ?? DocumentKind.Opening, form["Amount"], form["AsideReason"], Guid.TryParse(form["Place"], out var place) ? place : null, form.Id("CommandKey"), cancel);
+            var visit = await aside.DecideAsync(http.User.Caller(), tenant, line, outcome ?? DocumentKind.Opening, form["Amount"], form["AsideReason"], Guid.TryParse(form["Place"], out var place) ? place : null, form.Id("CommandKey"), Guid.TryParse(form["Delivery"], out var delivery) ? delivery : null, cancel);
             return Reply.CanCorrect(visit.Result.Error) ? await AsideAsync(tenant, http, aside, cancel, error: visit.Result.Error, line: line, typed: (outcome, form["Amount"], form["AsideReason"]))
                 : Reply.Show(http, visit, _ => Results.LocalRedirect($"/b/{tenant}/set-aside?done={outcome switch { DocumentKind.Restock => "aside_restocked", DocumentKind.SupplierReturn => "aside_sent_back", _ => "aside_written_off" }}"));
         });

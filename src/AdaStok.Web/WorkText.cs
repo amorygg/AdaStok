@@ -15,6 +15,7 @@ internal static class WorkText
     {
         DocumentKind.Receipt => "receive",
         DocumentKind.Hold => "reservations",
+        DocumentKind.Return => "returns",
         DocumentKind.Move or DocumentKind.Transfer or DocumentKind.Arrival => "moves",
         _ => "issue",
     };
@@ -23,6 +24,7 @@ internal static class WorkText
     {
         DocumentKind.Receipt => L("What arrived?", "Apa yang datang?"),
         DocumentKind.Hold => L("What should be kept?", "Apa yang dipesan?"),
+        DocumentKind.Return => L("What came back?", "Apa yang kembali?"),
         DocumentKind.Transfer => L("What are you sending?", "Apa yang dikirim?"),
         DocumentKind.Arrival => L("What arrived?", "Apa yang tiba?"),
         DocumentKind.Move => L("What are you moving?", "Apa yang dipindah?"),
@@ -33,6 +35,7 @@ internal static class WorkText
     {
         DocumentKind.Receipt => L("Review the delivery", "Tinjau kiriman"),
         DocumentKind.Hold => L("Review the reservation", "Tinjau pesanan"),
+        DocumentKind.Return => L("Review the return", "Tinjau retur"),
         DocumentKind.Transfer => L("Review the transfer", "Tinjau pengiriman"),
         DocumentKind.Arrival => L("Review what arrived", "Tinjau barang tiba"),
         DocumentKind.Move => L("Review the move", "Tinjau pemindahan"),
@@ -43,6 +46,7 @@ internal static class WorkText
     {
         DocumentKind.Receipt => L($"Receive {total}", $"Terima {total}"),
         DocumentKind.Hold => L($"Reserve {total}", $"Pesan {total}"),
+        DocumentKind.Return => L($"Take back {total}", $"Terima kembali {total}"),
         DocumentKind.Transfer => L($"Send {total}", $"Kirim {total}"),
         DocumentKind.Arrival => L($"Receive {total}", $"Terima {total}"),
         DocumentKind.Move => L($"Move {total}", $"Pindahkan {total}"),
@@ -56,6 +60,7 @@ internal static class WorkText
         var text = Quantity(amount, unit, locale);
         return (view.Kind, line.Condition) switch
         {
+            (DocumentKind.Return, _) => L($"{text} set aside to be checked", $"{text} disisihkan untuk diperiksa"),
             (_, Condition.Damaged) => L($"{text} set aside", $"{text} disisihkan"),
             (_, Condition.Refused) => L($"{text} refused, not received", $"{text} ditolak, tidak diterima"),
             (DocumentKind.Receipt or DocumentKind.Arrival, _) => $"{Signed(amount, locale)} {Unit(unit, amount)}",
@@ -87,6 +92,7 @@ internal static class WorkText
         {
             DocumentKind.Receipt when line.Left == 0 => L("Not expected on this order. Ask the buyer to change the order, or remove the line.", "Tidak ditunggu pada pembelian ini. Minta bagian pembelian mengubahnya, atau hapus barisnya."),
             DocumentKind.Receipt => L($"{left} still due on the order", $"{left} masih ditunggu"),
+            DocumentKind.Return => L($"{left} of this sale can come back", $"{left} dari penjualan ini bisa diretur"),
             DocumentKind.Arrival => L($"{left} still on the way", $"{left} masih di perjalanan"),
             DocumentKind.Move => L($"{left} of this delivery can be set aside", $"{left} dari kiriman ini bisa disisihkan"),
             _ => L($"{left} left on the reservation", $"sisa pesanan {left}"),

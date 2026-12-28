@@ -45,6 +45,13 @@
                                             <select id="place-@row.LineId" name="Place">@foreach (var place in shelves) { <option value="@place.Id">@Lang.Place(place)</option> }</select>
                                         </div>
                                     }
+                                    @if (row.Supplier is null && row.Deliveries.Count > 0)
+                                    {
+                                        <div class="field">
+                                            <label for="delivery-@row.LineId">@L("Which delivery did they come from, if they go back to the supplier", "Dari kiriman mana, jika dikirim kembali ke pemasok")</label>
+                                            <select id="delivery-@row.LineId" name="Delivery"><option value="">@L("Choose a delivery", "Pilih kiriman")</option>@foreach (var d in row.Deliveries) { <option value="@d.LineId">@d.Supplier, @(d.SlipNo is null ? d.Number : $"{L("slip", "surat jalan")} {d.SlipNo}"), @Day(d.Day)</option> }</select>
+                                        </div>
+                                    }
                                     <Field Name="Amount" Id="@($"amount-{row.LineId}")" Label="@L($"How many {Unit(row.Item.BaseUnit)}?", $"Berapa {Unit(row.Item.BaseUnit)}?")" Value="@(Line == row.LineId ? Typed.Amount : Numbers.Format(row.Left, Shell.Locale))" Error="@(Line == row.LineId ? Error : null)" inputmode="decimal" autocomplete="off" required />
                                     <Field Name="AsideReason" Id="@($"reason-{row.LineId}")" Label="@L("What did you find?", "Apa hasil pemeriksaannya?")" Value="@(Line == row.LineId ? Typed.Reason : null)" Error="@(Line == row.LineId ? Error : null)" maxlength="300" required />
                                     <button class="primary">@L("Save the decision", "Simpan keputusan")</button>
@@ -87,7 +94,7 @@
     private static string Text(DocumentKind choice, AsideRow row) => choice switch
     {
         DocumentKind.Restock => L("They are fine. Put them back on sale", "Barangnya baik. Jual lagi"),
-        DocumentKind.SupplierReturn => L($"They go back to {row.Supplier} now", $"Dikirim kembali ke {row.Supplier} sekarang"),
+        DocumentKind.SupplierReturn => row.Supplier is null ? L("They go back to the supplier now", "Dikirim kembali ke pemasok sekarang") : L($"They go back to {row.Supplier} now", $"Dikirim kembali ke {row.Supplier} sekarang"),
         _ => row.OwnWork ? L("Write them off. This is recorded as your own decision, without a second person", "Hapus dari stok. Dicatat sebagai keputusan Anda sendiri, tanpa orang kedua") : L("Write them off. They cannot be sold or sent back", "Hapus dari stok. Tidak bisa dijual atau dikirim kembali"),
     };
 }

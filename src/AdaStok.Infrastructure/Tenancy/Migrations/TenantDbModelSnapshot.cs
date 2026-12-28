@@ -884,6 +884,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("date")
                         .HasColumnName("due_on");
 
+                    b.Property<Guid?>("ExchangeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exchange_id");
+
                     b.Property<Guid?>("ImportJobId")
                         .HasColumnType("uuid")
                         .HasColumnName("import_job_id");
@@ -990,6 +994,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
 
                     b.HasIndex("TenantId", "CreatedById");
 
+                    b.HasIndex("TenantId", "ExchangeId");
+
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
 
@@ -1068,6 +1074,10 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("order_line_id");
 
+                    b.Property<Guid?>("OriginLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("origin_line_id");
+
                     b.Property<Guid>("PackId")
                         .HasColumnType("uuid")
                         .HasColumnName("pack_id");
@@ -1101,6 +1111,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
 
                     b.HasIndex("TenantId", "OrderLineId");
 
+                    b.HasIndex("TenantId", "OriginLineId");
+
                     b.HasIndex("TenantId", "SourceLineId");
 
                     b.HasIndex("TenantId", "ToLocationId");
@@ -1120,6 +1132,69 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.ToTable("document_lines", "adastok", t =>
                         {
                             t.HasCheckConstraint("quantity_exact", "(entered IS NULL) = (quantity IS NULL) AND (entered IS NULL OR entered >= 0 AND quantity = entered * factor)");
+                        });
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.Exchange", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("number");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ReturnId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("return_id");
+
+                    b.Property<Guid>("SkuId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sku_id");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "CreatedById");
+
+                    b.HasIndex("TenantId", "Number")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "ReturnId");
+
+                    b.HasIndex("TenantId", "SkuId");
+
+                    b.ToTable("exchanges", "adastok", t =>
+                        {
+                            t.HasCheckConstraint("quantity_positive", "quantity > 0");
                         });
                 });
 
@@ -2269,6 +2344,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("AdaStok.Infrastructure.Stock.Exchange", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ExchangeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AdaStok.Infrastructure.Imports.ImportJob", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "ImportJobId")
@@ -2356,6 +2436,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasForeignKey("TenantId", "OrderLineId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("AdaStok.Infrastructure.Stock.DocumentLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "OriginLineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AdaStok.Infrastructure.Catalog.Sku", "Sku")
                         .WithMany()
                         .HasForeignKey("TenantId", "SkuId")
@@ -2382,6 +2467,39 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.Navigation("Document");
 
                     b.Navigation("Pack");
+
+                    b.Navigation("Sku");
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.Exchange", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Membership", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Stock.Document", "Return")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ReturnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AdaStok.Infrastructure.Catalog.Sku", "Sku")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SkuId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedBy");
+
+                    b.Navigation("Return");
 
                     b.Navigation("Sku");
                 });

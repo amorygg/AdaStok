@@ -48,7 +48,7 @@
     private string Url(string path) => $"/b/{Shell.TenantId}/{path}";
     // Opening counts are reached from Items, so that tab stays marked.
     private bool IsHere(string path) => Http.Request.Path.StartsWithSegments(Url(path)) || path == "catalog" && Http.Request.Path.StartsWithSegments(Url("imports"))
-        || path == "stock" && Http.Request.Path.StartsWithSegments(Url("documents")) || path == "moves" && Http.Request.Path.StartsWithSegments(Url("transfers"));
+        || path == "stock" && Http.Request.Path.StartsWithSegments(Url("documents")) || path == "returns" && Http.Request.Path.StartsWithSegments(Url("exchanges")) || path == "moves" && Http.Request.Path.StartsWithSegments(Url("transfers"));
 
     private string SitesInReach() => Shell.Sites switch
     {
@@ -68,6 +68,7 @@
     internal static IEnumerable<(string Path, string Label)> Work(Shell shell)
     {
         if (shell.Permissions.Contains(Permissions.Reserve) && shell.Modules.Contains(Modules.Reservations)) yield return ("reservations", L("Reserve", "Pesanan"));
+        if (shell.Permissions.Contains(Permissions.StartReturn) && shell.Modules.Contains(Modules.Returns)) yield return ("returns", L("Returns", "Retur"));
         if (shell.Permissions.Contains(Permissions.Move) && (shell.ManyPlaces || shell.Modules.Contains(Modules.Transfers))) yield return ("moves", L("Move", "Pindah"));
         if (shell.Permissions.Contains(Permissions.Move) || shell.Permissions.Contains(Permissions.ApproveAdjustment)) yield return ("set-aside", L("Set aside", "Disisihkan"));
         if (shell.Modules.Contains(Modules.Purchasing) && (shell.Permissions.Contains(Permissions.ManagePurchasing) || shell.Permissions.Contains(Permissions.ApproveAdjustment))) yield return ("orders", L("Orders", "Pembelian"));

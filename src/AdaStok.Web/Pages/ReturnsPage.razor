@@ -1,0 +1,68 @@
+<Frame Shell="Shell" Title="@L("Customer returns", "Retur pelanggan")">
+    @if (View.Exchanges.Count > 0)
+    {
+        <h2>@L("Exchanges that are not finished", "Penukaran yang belum selesai")</h2>
+        <ul class="rows">
+            @foreach (var exchange in View.Exchanges)
+            {
+                <li>
+                    <span class="bin code">@exchange.SiteCode</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/exchanges/@exchange.Id">@ReservationsPage.Who(exchange.Party)</a>
+                        <p>@L($"Waits for {Quantity(exchange.Wanted.Remaining, exchange.Wanted.Item.BaseUnit, Shell.Locale)} {ItemLine.Name(exchange.Wanted.Item)}", $"Menunggu {Quantity(exchange.Wanted.Remaining, exchange.Wanted.Item.BaseUnit, Shell.Locale)} {ItemLine.Name(exchange.Wanted.Item)}")</p>
+                        <p class="hint">@exchange.Number</p>
+                    </div>
+                    <span class="state">@(exchange.Ready ? L("On the shelf now", "Sudah ada di rak") : L("Not on the shelf", "Belum ada di rak"))</span>
+                </li>
+            }
+        </ul>
+    }
+    @if (View.Work.Drafts.Count > 0)
+    {
+        <h2>@L("Unfinished", "Belum selesai")</h2>
+        <WorkRows Shell="Shell" Rows="View.Work.Drafts" Path="drafts" />
+    }
+    <h2>@L("Find the sale", "Cari penjualannya")</h2>
+    <form class="find" method="get" action="/b/@Shell.TenantId/returns" role="search">
+        <div class="field">
+            <label for="find">@L("Scan the item, or type the number of the sale", "Pindai barangnya, atau ketik nomor penjualan")</label>
+            <input id="find" name="find" type="text" value="@View.Text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus />
+        </div>
+        <button class="primary">@L("Find", "Cari")</button>
+    </form>
+    @if (View.Exact.Select(m => m.Item).DistinctBy(i => i.Id).ToList() is { Count: > 0 } items)
+    {
+        @* The clerk reads the variant aloud, so it is written out in words. *@
+        <p role="status">@L("Sales of", "Penjualan") <strong>@string.Join(", ", items.Select(i => $"{ItemLine.Name(i)} ({i.Code})"))</strong></p>
+    }
+    @if (View.Sales.Count == 0)
+    {
+        <p>@(View.Text is null ? L("Nothing was sold yet that could come back.", "Belum ada penjualan yang bisa diretur.") : L("No sale found with goods that could still come back.", "Tidak ada penjualan dengan barang yang masih bisa diretur."))</p>
+    }
+    else
+    {
+        <ul class="rows">
+            @foreach (var sale in View.Sales)
+            {
+                <li>
+                    <span class="bin code">@sale.SiteCode</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/documents/@sale.Id#return">@sale.Number@(sale.Party is null ? "" : $", {sale.Party}")</a>
+                        <p>@string.Join(", ", sale.Items.Take(4).Select(i => $"{Quantity(i.Remaining, i.Item.BaseUnit, Shell.Locale)} {ItemLine.Name(i.Item)}"))@(sale.Items.Count > 4 ? L($" and {sale.Items.Count - 4} more", $" dan {sale.Items.Count - 4} lagi") : "")</p>
+                        <p class="hint">@At(sale.At, Shell.TimeZone)</p>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    @if (View.Work.Recent.Count > 0)
+    {
+        <h2>@L("Recent returns", "Retur terakhir")</h2>
+        <WorkRows Shell="Shell" Rows="View.Work.Recent" Path="documents" />
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReturnList View { get; set; } = null!;
+}

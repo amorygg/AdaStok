@@ -1,5 +1,6 @@
 using AdaStok.Core;
 using AdaStok.Core.Access;
+using AdaStok.Core.Settings;
 using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Purchasing;
 using AdaStok.Infrastructure.Tenancy;
@@ -30,7 +31,7 @@ public sealed record DocumentLineView(int LineNo, ItemRow Item, PackView Pack, d
 public sealed record DocumentLink(Guid Id, DocumentKind Kind, string Number);
 public sealed record DocumentView(Guid Id, DocumentKind Kind, string Number, DocumentState State, SiteView Site, PlaceView? Place, PlaceView? To, string CreatedBy, DateTimeOffset CreatedAt, DateOnly OccurredOn, string? Reason, string? Note,
     string? Supplier, string? SlipNo, string? SeparateReason, string? PostedBy, DateTimeOffset? PostedAt, IReadOnlyList<DocumentLineView> Lines,
-    string? Party, DocumentLink? Parent, (Guid Id, string Number)? Order, DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace, bool MaySetAside, IReadOnlyList<RelatedDocument> Later, Guid? CountId);
+    string? Party, DocumentLink? Parent, (Guid Id, string Number)? Order, DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace, bool MaySetAside, bool MayReturn, bool MayExchange, (Guid Id, string Number)? Exchange, IReadOnlyList<RelatedDocument> Later, Guid? CountId);
 
 public sealed record LedgerProblem(string Kind, string Item, DocumentLink? Document);
 public sealed record LedgerCheck(int Positions, IReadOnlyList<LedgerProblem> Differences);
@@ -111,6 +112,7 @@ public sealed class StockViews(TenantGate gate)
             var cancelledBy = posting is null ? null : await Link(db.Postings.Where(p => p.ReversesId == posting.Id).Select(p => p.Document));
             var replacedBy = await Link(db.Documents.Where(d => d.ReplacesId == documentId && d.State != DocumentState.Void));
             var saved = document.State == DocumentState.Posted;
+            var returns = scope.Settings.Modules.Contains(Modules.Returns) && scope.Can(Permissions.StartReturn, document.SiteId);
             var canBeUndone = saved && WorkRules.Reversible.Contains(document.Kind);
             var places = await db.Locations.AsNoTracking().Where(l => l.Id == document.PlaceId || l.Id == document.ToPlaceId).Select(l => new PlaceView(l.Id, l.SiteId, l.Code, l.Name, l.Kind, l.IsMain, l.Active)).ToListAsync(cancel);
             var several = await db.Locations.CountAsync(l => l.SiteId == document.SiteId && l.Kind == LocationKind.Sellable, cancel) > 1;
@@ -121,7 +123,10 @@ public sealed class StockViews(TenantGate gate)
                 document.ReplacesId is { } replaced ? await Link(db.Documents.Where(d => d.Id == replaced)) : null, replacedBy,
                 canBeUndone && cancelledBy is null && scope.Can(Permissions.ApproveAdjustment, document.SiteId),
                 canBeUndone && WorkRules.Drafts.Contains(document.Kind) && document.ParentId is null && cancelledBy is not null && replacedBy is null && scope.Can(WorkRules.Permission(document.Kind), document.SiteId),
-                saved && document.Kind == DocumentKind.Receipt && cancelledBy is null && scope.Can(Permissions.Move, document.SiteId), await Reservations.RelatedAsync(db, documentId, cancel), document.CountId);
+                saved && document.Kind == DocumentKind.Receipt && cancelledBy is null && scope.Can(Permissions.Move, document.SiteId),
+                saved && document.Kind == DocumentKind.Issue && cancelledBy is null && returns && (await Sources.ReturnableAsync(db, documentId, document.PlaceId!.Value, cancel)).Count > 0, saved && document.Kind == DocumentKind.Return && cancelledBy is null && returns,
+                await db.Exchanges.AsNoTracking().Where(e => e.Id == document.ExchangeId || e.ReturnId == documentId && e.ClosedAt == null).OrderByDescending(e => e.CreatedAt).Select(e => new { e.Id, e.Number }).FirstOrDefaultAsync(cancel) is { } exchange ? (exchange.Id, exchange.Number) : null,
+                await Reservations.RelatedAsync(db, documentId, cancel), document.CountId);
         }, cancel);
 
     /// <summary>Rebuilds every balance from its movements and lists the items that do not agree.</summary>
