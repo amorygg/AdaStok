@@ -116,6 +116,32 @@ public sealed class ReservationTests(TestDatabase db)
     }
 
     [Fact]
+    public async Task A_new_date_saved_while_the_clock_waits_its_turn_keeps_the_goods_reserved()
+    {
+        var shop = await ShopAsync(10);
+        var hold = await HoldAsync(shop, "3");
+        await using var other = await db.OpenAsync(db.OwnerConnection);
+        await using var saving = await other.BeginTransactionAsync();
+        await new NpgsqlCommand($"SELECT set_config('adastok.tenant_id', '{shop.Id}', true); SELECT 1 FROM adastok.documents WHERE id = '{hold}' FOR UPDATE", other).ExecuteNonQueryAsync();
+
+        var clock = Task.Run(async () => { using (db.Clock.AheadBy(TimeSpan.FromDays(3))) return await db.Reservations.ReleaseExpiredAsync(shop.Id); });
+        await using var waiting = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid)))", other);
+        while (await waiting.ExecuteScalarAsync() is not true)
+        {
+            Assert.False(clock.IsCompleted, "The clock did not wait for the person who was changing the date.");
+            await Task.Delay(20);
+        }
+        await new NpgsqlCommand("UPDATE adastok.holds SET expires_at = expires_at + interval '9 days'", other).ExecuteNonQueryAsync();
+        await saving.CommitAsync();
+
+        // One: the clock had already chosen this reservation as late when the new date came in.
+        Assert.Equal(1, (await clock).Value);
+        Assert.Equal(new Figures(10, 3), await shop.FiguresAsync("AA-01"));
+        Assert.Empty((await ViewAsync(shop, hold)).Events);
+        await shop.HealthyAsync();
+    }
+
+    [Fact]
     public async Task Cancelling_a_hand_over_puts_the_goods_back_on_the_reservation()
     {
         var shop = await ShopAsync(10);
