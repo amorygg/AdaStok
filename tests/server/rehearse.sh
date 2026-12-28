@@ -41,10 +41,21 @@ docker compose exec -T db psql -q -U postgres -d adastok -c "UPDATE identity.use
 docker compose run --rm -T app check | grep 'businesses=0'
 
 step "The backup is restored beside the running server, to the moment before the mistake"
-for _ in $(seq 60); do ./drill.sh "$moment" > "$work/drill.txt" 2>&1 && break; sleep 5; done
-cat "$work/drill.txt"
+timeout 120 ./drill.sh "$moment" > "$work/drill.txt" 2>&1 || { cat "$work/drill.txt"; exit 1; }
+tail -3 "$work/drill.txt"
 grep 'businesses=2 documents=2 movements=2 .*disagree=0' "$work/drill.txt"
 docker ps -a --format '{{.Names}}' | grep -x adastok-drill && { echo "The copy was not removed"; exit 1; }
+
+step "A moment that cannot be reached is refused, and the server goes on as it was"
+for wrong in "$(date -u -d tomorrow +%FT%TZ)" yesterdayish; do
+  { ! timeout 60 ./drill.sh "$wrong"; } | grep 'not a moment in the past'
+  { ! timeout 60 ./restore.sh "$wrong" --yes; } | grep 'not a moment in the past'
+done
+timeout 300 ./restore.sh "2020-01-01 00:00+00" --yes > "$work/early.txt" 2>&1 && { echo "restore.sh went back to before the first backup"; exit 1; }
+tail -3 "$work/early.txt"; grep -q 'running again as it was before' "$work/early.txt"
+docker compose run --rm -T app check | grep 'businesses=0'
+for _ in $(seq 60); do curl -skf -o /dev/null https://localhost/health && break; sleep 1; done
+curl -skf -o /dev/null https://localhost/health && echo "the server answers again"
 
 step "The server itself goes back to that moment"
 echo wrong | ./restore.sh "$moment" && { echo "restore.sh went on with a wrong answer"; exit 1; } || true
