@@ -322,23 +322,6 @@ public sealed class ImportTests(TestDatabase db)
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, (await Assert.ThrowsAsync<PostgresException>(() => new NpgsqlCommand(sql, connection).ExecuteNonQueryAsync())).SqlState);
     }
 
-    [Fact]
-    public async Task Ten_thousand_rows_stay_well_inside_the_one_minute_budget()
-    {
-        var ani = await db.NewPersonAsync("Ani");
-        var shop = await db.NewBusinessAsync(ani);
-        var file = new StringBuilder("Kode,Nama Barang,Qty,Satuan\n");
-        for (var i = 0; i < SheetReader.MostRows; i++) file.Append($"SKU-{i:D5},Barang {i},{i % 500},pcs\n");
-        var clock = Stopwatch.StartNew();
-        var job = await MappedAsync(ani, shop, file.ToString());
-        Assert.Equal(SheetReader.MostRows, (await db.Imports.AddMissingItemsAsync(ani.Caller, shop, job)).Result.Value);
-        var view = await ViewAsync(ani, shop, job);
-        Assert.Equal(SheetReader.MostRows, view.Review!.Ready);
-        Assert.Equal(SheetReader.MostRows, (await db.Imports.SaveAsync(ani.Caller, shop, job, view.Version)).Result.Value);
-        TestContext.Current.SendDiagnosticMessage("10,000 rows: {0} ms", clock.ElapsedMilliseconds);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(45), $"Took {clock.Elapsed}");
-    }
-
     private async Task<(Person, Guid)> SampleShopAsync()
     {
         var ani = await db.NewPersonAsync("Ani");
@@ -372,4 +355,30 @@ public sealed class ImportTests(TestDatabase db)
     private async Task<JobView> ViewAsync(Person person, Guid business, Guid job) => (await db.Imports.GetAsync(person.Caller, business, job)).Result.Value;
 
     private static async Task OkAsync<T>(Task<Infrastructure.Tenancy.Visit<T>> change) => Assert.Null((await change).Result.Error);
+}
+
+/// <summary>Runs after everything else and by itself. A time limit says nothing while hundreds of tests share the machine.</summary>
+[CollectionDefinition(Alone, DisableParallelization = true)]
+public sealed class TimedTests { public const string Alone = "alone"; }
+
+[Collection(TimedTests.Alone)]
+public sealed class ImportSpeedTests(TestDatabase db)
+{
+    [Fact]
+    public async Task Ten_thousand_rows_stay_well_inside_the_one_minute_budget()
+    {
+        var ani = await db.NewPersonAsync("Ani");
+        var shop = await db.NewBusinessAsync(ani);
+        var file = new StringBuilder("Kode,Nama Barang,Qty,Satuan\n");
+        for (var i = 0; i < SheetReader.MostRows; i++) file.Append($"SKU-{i:D5},Barang {i},{i % 500},pcs\n");
+        var clock = Stopwatch.StartNew();
+        var job = (await db.Imports.UploadAsync(ani.Caller, shop, Encoding.UTF8.GetBytes(file.ToString()), "stok.csv", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)))).Result.Value.JobId;
+        await db.Imports.MapAsync(ani.Caller, shop, job, (await db.Imports.GetAsync(ani.Caller, shop, job)).Result.Value.Suggested);
+        Assert.Equal(SheetReader.MostRows, (await db.Imports.AddMissingItemsAsync(ani.Caller, shop, job)).Result.Value);
+        var view = (await db.Imports.GetAsync(ani.Caller, shop, job)).Result.Value;
+        Assert.Equal(SheetReader.MostRows, view.Review!.Ready);
+        Assert.Equal(SheetReader.MostRows, (await db.Imports.SaveAsync(ani.Caller, shop, job, view.Version)).Result.Value);
+        TestContext.Current.SendDiagnosticMessage("10,000 rows: {0} ms", clock.ElapsedMilliseconds);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(45), $"Took {clock.Elapsed}");
+    }
 }
