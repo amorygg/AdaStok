@@ -25,7 +25,7 @@ public sealed record PlaceStock(PlaceView Place, Figures? Stock, long Version);
 
 /// <summary>Stock adds up the whole site. The movements belong to one place, because only there do they lead to one balance.</summary>
 public sealed record StockItem(ItemRow Item, IReadOnlyList<PackView> Packs, SiteView Site, Figures? Stock, IReadOnlyList<PlaceStock> Places, PlaceStock Place, IReadOnlyList<SiteStock> Sites, IReadOnlyList<MovementRow> Movements, long? NextBefore, bool MayCorrect,
-    IReadOnlyList<ReservationRow> Reservations, IReadOnlyList<Incoming> Incoming, IReadOnlyList<Shortage> Shortages);
+    IReadOnlyList<ReservationRow> Reservations, IReadOnlyList<Incoming> Incoming, IReadOnlyList<Shortage> Shortages, RuleView? Rule, IReadOnlyList<SupplierView>? Suppliers);
 
 /// <summary>A count that found less than was promised, with the numbers it saw.</summary>
 public sealed record Shortage(Guid CountId, string Count, decimal Observed, decimal Promised);
@@ -91,6 +91,7 @@ public sealed class StockViews(TenantGate gate)
             foreach (var s in sites) if ((await Counts.HiddenAsync(scope, s.Id, cancel)).Contains(skuId)) hidden.Add(s.Id);
             // The history would give the amount away as surely as the number itself.
             if (hidden.Contains(site.Id)) rows.Clear();
+            var plans = scope.Settings.Modules.Contains(Modules.Reorder) && scope.Can(Permissions.ManagePurchasing, site.Id);
             Figures? At(Guid at) => hidden.Contains(at) ? null : new(balances.Where(b => b.SiteId == at && b.Kind == LocationKind.Sellable).Sum(b => b.OnHand), balances.Where(b => b.SiteId == at).Sum(b => b.Reserved), balances.Where(b => b.SiteId == at && b.Kind == LocationKind.Quarantine).Sum(b => b.OnHand), balances.Where(b => b.SiteId == at && b.Stopped).Sum(b => b.OnHand - b.Reserved));
             PlaceStock In(PlaceView place) => balances.SingleOrDefault(b => b.LocationId == place.Id) is { } b ? new(place, hidden.Contains(site.Id) ? null : new(b.OnHand, b.Reserved, Stopped: b.Stopped ? b.OnHand - b.Reserved : 0), b.Version) : new(place, hidden.Contains(site.Id) ? null : default(Figures), 0);
             return new StockItem(item, (await Items.PacksAsync(db, [skuId], cancel))[skuId], site, At(site.Id), [.. shelves.Select(In).Where(p => p.Place.Active || p.Stock is not { OnHand: 0 })], In(chosen),
@@ -100,7 +101,9 @@ public sealed class StockViews(TenantGate gate)
                 hidden.Contains(site.Id) ? [] : await Reservations.OpenAsync(scope, db.Holds.Where(h => h.SkuId == skuId && h.Location.SiteId == site.Id), cancel),
                 [.. (await Transfers.OpenAsync(scope, skuId, cancel)).Where(t => t.To.Id == site.Id).Select(t => new Incoming(t.From.Name, t.Id, t.Number, t.Due, t.Late, t.OnTheWay.Sum(i => i.Remaining))),
                     .. (await Orders.OpenAsync(scope, skuId, cancel)).Where(o => o.Site.Id == site.Id).Select(o => new Incoming(o.Supplier, o.Id, o.Number, o.Due, o.Late, o.Lines.Sum(l => l.Left), IsOrder: true))],
-                hidden.Contains(site.Id) ? [] : await db.Freezes.AsNoTracking().Where(f => f.EndedAt == null && f.SkuId == skuId && f.Location.SiteId == site.Id).Select(f => new Shortage(f.CountId, f.Count.Number, f.Observed, f.Promised)).ToListAsync(cancel));
+                hidden.Contains(site.Id) ? [] : await db.Freezes.AsNoTracking().Where(f => f.EndedAt == null && f.SkuId == skuId && f.Location.SiteId == site.Id).Select(f => new Shortage(f.CountId, f.Count.Number, f.Observed, f.Promised)).ToListAsync(cancel),
+                plans ? await db.ReorderRules.AsNoTracking().Where(r => r.SkuId == skuId && r.SiteId == site.Id && r.Active).Select(r => new RuleView(r.Minimum, r.Target, r.PackId, r.SupplierId)).SingleOrDefaultAsync(cancel) : null,
+                plans ? await db.Suppliers.AsNoTracking().OrderBy(s => s.NameKey).Take(500).Select(s => new SupplierView(s.Id, s.Name, s.Contact, s.LeadDays)).ToListAsync(cancel) : null);
         }, cancel);
 
     public Task<Visit<DocumentView>> DocumentAsync(Caller caller, Guid tenantId, Guid documentId, CancellationToken cancel = default) =>

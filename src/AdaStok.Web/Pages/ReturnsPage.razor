@@ -47,7 +47,7 @@
                 <li>
                     <span class="bin code">@sale.SiteCode</span>
                     <div class="grow">
-                        <a href="/b/@Shell.TenantId/documents/@sale.Id#return">@sale.Number@(sale.Party is null ? "" : $", {sale.Party}")</a>
+                        <a href="/b/@Shell.TenantId/documents/@sale.Id#ReturnReason">@sale.Number@(sale.Party is null ? "" : $", {sale.Party}")</a>
                         <p>@string.Join(", ", sale.Items.Take(4).Select(i => $"{Quantity(i.Remaining, i.Item.BaseUnit, Shell.Locale)} {ItemLine.Name(i.Item)}"))@(sale.Items.Count > 4 ? L($" and {sale.Items.Count - 4} more", $" dan {sale.Items.Count - 4} lagi") : "")</p>
                         <p class="hint">@At(sale.At, Shell.TimeZone)</p>
                     </div>

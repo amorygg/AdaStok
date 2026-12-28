@@ -1141,6 +1141,83 @@ public sealed class WorkPageTests(TestDatabase db)
         Assert.Contains("4 pieces on the shelf, 4 reserved", ani.Text);
     }
 
+    [Fact]
+    public async Task A_low_item_becomes_a_line_on_a_draft_order()
+    {
+        var (ani, business) = await ShopAsync("Toko Menipis");
+        await TurnOnAsync(ani, business, "purchasing");
+        await ani.GoAsync(business + "/reorder");
+        Assert.Contains("No limits are set yet", ani.Text);
+        await ani.GoAsync(business + "/suppliers");
+        await ani.SubmitAsync(business + "/suppliers", ("SupplierName", "Toko Sumber"), ("LeadDays", "2"));
+        Assert.Contains("delivers in about 2 days", ani.Text);
+        await ani.GoAsync(business + "/stock?find=001200");
+        var item = ani.Path.Split('?')[0];
+        await ani.SubmitAsync(item + "/correct", ("Counted", "22"), ("Reason", "Opening"));
+        await ani.GoAsync(item);
+        await ani.SubmitAsync(item + "/limits", ("Minimum", "25"), ("Target", "20"));
+        Assert.Contains("not below the limit", ani.Text);
+        Assert.Equal("20", ani.Page.QuerySelector("#Target")!.GetAttribute("value"));
+        await ani.SubmitAsync(item + "/limits", ("Minimum", "25"), ("Target", "60"), ("Supplier", ani.Page.QuerySelectorAll("#limit-supplier option").Single(o => o.TextContent == "Toko Sumber").GetAttribute("value")!));
+        Assert.Contains("Low-stock limits: 25 to 60", ani.Text);
+
+        await ani.GoAsync(business + "/today");
+        await ani.ClickAsync("1 items are running low");
+        Assert.Contains("Buy 4 Dus (48 pieces) from Toko Sumber", ani.Text);
+        Assert.Contains("10 pieces more than your target of 60", ani.Text);
+        await ani.SubmitAsync(ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action") ?? "").Single(a => a.EndsWith("/order")));
+        Assert.Equal("Order PO-0001", ani.Heading);
+        Assert.Equal("4", ani.Page.QuerySelector(".lines input[name^='q-']")!.GetAttribute("value"));
+        await ani.GoAsync(business + "/reorder");
+        Assert.Contains("On an order that is not sent yet:", ani.Text);
+        await ani.ClickAsync("PO-0001");
+        Assert.Equal("Order PO-0001", ani.Heading);
+    }
+
+    [Fact]
+    public async Task On_a_shared_station_the_next_operator_sees_no_prices_and_inherits_no_draft()
+    {
+        var (ani, business) = await ShopAsync("Toko Bergantian");
+        await TurnOnAsync(ani, business, "purchasing", "reservations");
+        await ani.GoAsync(business + "/orders");
+        await ani.SubmitAsync(business + "/orders", ("Supplier", "Toko Sumber"));
+        var order = ani.Path;
+        await ani.SubmitAsync(order + "/scan", ("Text", "001200"));
+        await ani.SubmitAsync(order + "/save", (ani.Page.QuerySelector(".lines input[name^='q-']")!.GetAttribute("name")!, "10"), (ani.Page.QuerySelector(".lines input[name^='p-']")!.GetAttribute("name")!, "36.000"), ("Next", "send"));
+        Assert.Contains("36.000", ani.Text);
+        await ani.GoAsync(business + "/receive?order=" + order.Split('/')[^1].Split('?')[0]);
+        await ani.SubmitAsync(business + "/receive", ("SlipNo", "SJ-1"));
+        var draft = ani.Path;
+
+        var citra = await app.SignedUpAsync("Citra");
+        await ani.GoAsync(business + "/people");
+        await ani.SubmitAsync(business + "/people/invite", ("Email", citra.Email), ("Role", ani.Page.QuerySelectorAll("#Role option").Single(o => o.TextContent == "Stock clerk").GetAttribute("value")!), ("Site", "all"));
+        await citra.GoAsync(app.Mail.LinkFor(citra.Email));
+        await citra.SubmitAsync(citra.Path);
+
+        // Ani locks the station. Citra signs in on the same browser and opens the addresses that are still in its history.
+        await ani.GoAsync(business + "/today");
+        await ani.SubmitAsync("/lock");
+        await ani.GoAsync(order);
+        Assert.StartsWith("/sign-in", ani.Path);
+        ani.Email = citra.Email;
+        await ani.SignInAsync();
+        await ani.GoAsync(order);
+        Assert.Contains("10 Dus × 12", ani.Text);
+        Assert.DoesNotContain("36.000", ani.Page.DocumentElement.OuterHtml);
+        await ani.GoAsync(order + "/paper");
+        Assert.DoesNotContain("IDR", ani.Page.DocumentElement.OuterHtml);
+        await ani.GoAsync(draft);
+        Assert.Contains("Ani is working on this", ani.Text);
+        Assert.Null(ani.Page.QuerySelector($"form[action='{draft}/quantities']"));
+        await ani.SubmitAsync(draft + "/take-over", ("TakeOverReason", "Ani went home"));
+        Assert.Contains("This draft is yours now.", ani.Text);
+        await ani.GoAsync(business + "/reservations");
+        Assert.Equal(HttpStatusCode.Forbidden, ani.Status);
+        await ani.GoAsync(business + "/reorder");
+        Assert.Equal(HttpStatusCode.Forbidden, ani.Status);
+    }
+
     private static async Task TurnOnAsync(Browser browser, string business, params string[] modules)
     {
         await browser.GoAsync(business + "/settings");

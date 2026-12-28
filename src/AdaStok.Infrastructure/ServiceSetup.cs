@@ -36,6 +36,7 @@ public static class ServiceSetup
         services.AddSingleton<Orders>();
         services.AddSingleton<Returns>();
         services.AddSingleton<Suppliers>();
+        services.AddSingleton<Reorder>();
         return services;
     }
 }

@@ -268,6 +268,13 @@ main form > .rows { width: 100%; }
 summary { min-height: 44px; padding: 0.625rem 0; color: var(--action); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
 summary:hover { text-decoration-thickness: 2px; }
 summary:active { color: var(--action-down); }
+/* A suggestion shows its sum, so nobody has to trust a bare number. */
+.offer { display: grid; gap: 0.75rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--edge); }
+.offer h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-top: 0.5rem; }
+.offer .bin { font-size: 1rem; }
+.sum { max-width: 30rem; }
+.sum > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.375rem 0; border-bottom: 1px solid var(--rule); }
+.sum dd { white-space: nowrap; }
 .place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; min-height: 44px; border-bottom: 1px solid var(--rule); }
 .rows details .place form { width: auto; padding: 0; border: 0; }
 .tasks > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 1rem; min-height: 48px; border-bottom: 1px solid var(--rule); }
@@ -334,6 +341,7 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
   .top { padding: 0.5rem 1.5rem; }
   /* All stock work fits in one row only here. Below this width part of it stays behind More. */
   .tabs .wide { display: flex; }
+  .tabs a { padding-inline: 0.625rem; }
   .tabs .here a:not([aria-current]) { border-bottom-color: transparent; font-weight: 400; }
   .tools { margin-left: auto; }
   .tabs a:first-child { margin-left: 0; }

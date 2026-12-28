@@ -14,7 +14,7 @@ public sealed record NewBusiness(Guid FormKey, string Name, string Template, str
 /// <summary>Optional tasks are suggestions. A sole owner with the right settings has nothing left to do.</summary>
 public sealed record SetupTask(string Key, bool Done, bool Optional = false);
 
-public enum WorkKind { CountIt, ReviewCount, Shortage, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer, ApproveOrder, SendOrder, ReturnedOrder, DeliveryDue, DeliveryLate, Return, Exchange }
+public enum WorkKind { CountIt, ReviewCount, Shortage, Receive, Issue, Reserve, HoldDue, Move, Decide, Arriving, LateTransfer, ApproveOrder, SendOrder, ReturnedOrder, DeliveryDue, DeliveryLate, Return, Exchange, LowStock }
 public sealed record WorkItem(WorkKind Kind, Guid Id, string Number, string SiteCode, string? Detail);
 
 public sealed record Today(IReadOnlyList<string> Roles, IReadOnlyList<SetupTask> Setup, IReadOnlyList<WorkItem> Work, SiteView? Site, IReadOnlyList<string> Managers, DateTimeOffset RefreshedAt);
@@ -136,11 +136,13 @@ public sealed class Workspaces(TenantGate gate, TimeProvider clock)
             orders.AddRange((await Orders.OpenAsync(scope, null, cancel)).Where(o => o.Due <= day && (scope.Can(Permissions.Receive, o.Site.Id) || o.Late && scope.Can(Permissions.ManagePurchasing, o.Site.Id)))
                 .Select(o => new WorkItem(o.Late ? WorkKind.DeliveryLate : WorkKind.DeliveryDue, o.Id, o.Number, o.Site.Code, o.Supplier)));
         }
+        var low = scope.Settings.Modules.Contains(Modules.Reorder) && scope.Grants.Any(g => g.Permissions.Contains(Permissions.ManagePurchasing)) ? await Reorder.OpenSitesAsync(scope, cancel) : [];
         var returning = scope.Settings.Modules.Contains(Modules.Returns) ? (await StockViews.SitesAsync(scope, Permissions.StartReturn, cancel)).Select(s => s.Id).ToList() : [];
         var exchanges = returning.Count == 0 ? [] : await Returns.OpenAsync(scope, returning, cancel);
         return
         [
             .. orders,
+            .. low.Select(l => new WorkItem(WorkKind.LowStock, l.Site.Id, "", l.Site.Code, $"{l.Items}")),
             // Only the ones that can be finished now. The others wait on the returns page.
             .. exchanges.Where(e => e.Ready).Select(e => new WorkItem(WorkKind.Exchange, e.Id, e.Number, e.SiteCode, e.Party ?? e.Wanted.Item.Name)),
             .. transfers.Where(t => scope.Can(Permissions.Move, t.To.Id)).Select(t => new WorkItem(WorkKind.Arriving, t.Id, t.Number, t.To.Code, t.From.Name)),

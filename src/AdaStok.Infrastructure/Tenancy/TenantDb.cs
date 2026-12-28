@@ -43,6 +43,8 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Freeze> Freezes => Set<Freeze>();
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
+    public DbSet<ReorderRule> ReorderRules => Set<ReorderRule>();
+    public DbSet<StockAlert> StockAlerts => Set<StockAlert>();
     public DbSet<StockCount> StockCounts => Set<StockCount>();
     public DbSet<CountLine> CountLines => Set<CountLine>();
     public DbSet<CountAttempt> CountAttempts => Set<CountAttempt>();
@@ -494,6 +496,32 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasIndex(x => new { x.TenantId, x.OrderId, x.LineNo }).IsUnique();
             // One line per item, so a delivery in any pack counts towards exactly one line.
             b.HasIndex(x => new { x.TenantId, x.OrderId, x.SkuId }).IsUnique().HasFilter("NOT removed").HasDatabaseName("one_order_line_per_item");
+        });
+        model.Entity<ReorderRule>(b =>
+        {
+            Owned(b, "reorder_rules");
+            b.ToTable(t => t.HasCheckConstraint("limits_range", "minimum >= 0 AND target >= minimum AND target > 0"));
+            b.Property(x => x.Minimum).HasPrecision(20, 6);
+            b.Property(x => x.Target).HasPrecision(20, 6);
+            b.HasOne(x => x.Sku).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Site).WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Pack).WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId, x.PackId }).HasPrincipalKey(x => new { x.TenantId, x.SkuId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Supplier).WithMany().HasForeignKey(x => new { x.TenantId, x.SupplierId }).OnDelete(DeleteBehavior.Restrict);
+            // Keyed by site, not by shelf, so three shelves never lead to three purchases.
+            b.HasIndex(x => new { x.TenantId, x.SkuId, x.SiteId }).IsUnique().HasDatabaseName("one_rule_per_site");
+        });
+        model.Entity<StockAlert>(b =>
+        {
+            Owned(b, "stock_alerts");
+            b.Property(x => x.Projected).HasPrecision(20, 6);
+            b.Property(x => x.Reason).HasMaxLength(300);
+            b.Property(x => x.Decision).HasConversion(v => v == null ? null : SnakeCase.Of(v.Value.ToString()), v => v == null ? null : Enum.Parse<AlertDecision>(v, true)).HasMaxLength(20);
+            b.HasOne<Sku>().WithMany().HasForeignKey(x => new { x.TenantId, x.SkuId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Site>().WithMany().HasForeignKey(x => new { x.TenantId, x.SiteId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<PurchaseOrder>().WithMany().HasForeignKey(x => new { x.TenantId, x.OrderId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Document>().WithMany().HasForeignKey(x => new { x.TenantId, x.TransferId }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.DecidedById }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.SkuId, x.SiteId }).IsUnique().HasFilter("cleared_at IS NULL").HasDatabaseName("one_open_alert");
         });
     }
 

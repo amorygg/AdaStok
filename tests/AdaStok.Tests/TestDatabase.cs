@@ -42,6 +42,7 @@ public sealed class TestDatabase : IAsyncLifetime
     public StockViews Stock => _services.GetRequiredService<StockViews>();
     public StockWork Work => _services.GetRequiredService<StockWork>();
     public Counts Counts => _services.GetRequiredService<Counts>();
+    public Reorder Reorder => _services.GetRequiredService<Reorder>();
     public Returns Returns => _services.GetRequiredService<Returns>();
     public Orders Orders => _services.GetRequiredService<Orders>();
     public Suppliers Suppliers => _services.GetRequiredService<Suppliers>();

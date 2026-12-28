@@ -29,14 +29,14 @@ internal static class StockPages
             var visit = await stock.CheckAsync(http.User.Caller(), tenant, cancel);
             return Reply.Show(http, visit, view => Reply.Page<LedgerCheckPage>(new { visit.Shell, View = view }));
         });
-        pages.MapGet("/stock/{item:guid}", (Guid tenant, Guid item, Guid? site, Guid? place, long? before, Guid? pack, HttpContext http, StockViews stock, CancellationToken cancel) => ItemAsync(tenant, item, site, http, stock, cancel, before, pack, place));
+        pages.MapGet("/stock/{item:guid}", (Guid tenant, Guid item, Guid? site, Guid? place, long? before, Guid? pack, string? done, HttpContext http, StockViews stock, CancellationToken cancel) => ItemAsync(tenant, item, site, http, stock, cancel, before, pack, place, done: done));
         pages.MapGet("/documents/{document:guid}", (Guid tenant, Guid document, string? done, HttpContext http, StockViews stock, CancellationToken cancel) => DocumentAsync(tenant, document, http, stock, cancel, done));
     }
 
-    internal static async Task<IResult> ItemAsync(Guid tenant, Guid item, Guid? site, HttpContext http, StockViews stock, CancellationToken cancel, long? before = null, Guid? pack = null, Guid? place = null, Error? error = null, (string?, string?) typed = default)
+    internal static async Task<IResult> ItemAsync(Guid tenant, Guid item, Guid? site, HttpContext http, StockViews stock, CancellationToken cancel, long? before = null, Guid? pack = null, Guid? place = null, Error? error = null, (string?, string?) typed = default, string? done = null, (string?, string?) limits = default)
     {
         var visit = await stock.ItemAsync(http.User.Caller(), tenant, item, site, before, place, cancel);
-        return Reply.Show(http, visit, view => Reply.Page<StockItemPage>(new { visit.Shell, View = view, Older = before is not null, Pack = pack, Error = error, Counted = typed.Item1, Reason = typed.Item2 }, error is null ? 200 : Reply.StatusOf(error)));
+        return Reply.Show(http, visit, view => Reply.Page<StockItemPage>(new { visit.Shell, View = view, Older = before is not null, Pack = pack, Error = error, Counted = typed.Item1, Reason = typed.Item2, Done = done, Limits = limits }, error is null ? 200 : Reply.StatusOf(error)));
     }
 
     internal static async Task<IResult> DocumentAsync(Guid tenant, Guid document, HttpContext http, StockViews stock, CancellationToken cancel, string? done = null, Error? error = null)

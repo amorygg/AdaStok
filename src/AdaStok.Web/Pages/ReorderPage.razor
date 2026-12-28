@@ -1,0 +1,122 @@
+@{
+    var act = View.Rows.Where(r => r.Suggestion is not null && r.Decision is null).ToList();
+    var decided = View.Rows.Where(r => r.Suggestion is not null && r.Decision is not null).ToList();
+    var fine = View.Rows.Where(r => r.Suggestion is null).ToList();
+}
+<Frame Shell="Shell" Title="@L("Low stock", "Stok menipis")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="false" />
+    @if (View.Rows.Count == 0 && View.Hidden == 0)
+    {
+        <section class="tray">
+            <h2>@L("No limits are set yet", "Belum ada batas stok")</h2>
+            <p>@L("Open an item under Stock and set how low it may get and how much you want to have. AdaStok then suggests what to buy.", "Buka barang di Stok, lalu tentukan batas terendah dan jumlah yang diinginkan. AdaStok kemudian menyarankan pembelian.")</p>
+            <p><a class="button primary" href="/b/@Shell.TenantId/stock">@L("Choose an item", "Pilih barang")</a></p>
+        </section>
+    }
+    else
+    {
+        <p>@L("Based on stock, goods kept for customers and deliveries that are confirmed. Nothing is ordered by itself.", "Berdasarkan stok, barang yang dipesan pelanggan, dan kiriman yang sudah pasti. Tidak ada yang dipesan otomatis.")</p>
+        @if (View.Hidden > 0) { <p class="note">@L($"{View.Hidden} items are left out while you count them.", $"{View.Hidden} barang tidak ditampilkan selama Anda menghitungnya.")</p> }
+        @if (act.Count == 0) { <p role="status"><strong>@L("Nothing has to be bought right now.", "Belum ada yang perlu dibeli sekarang.")</strong></p> }
+    }
+    @foreach (var row in act)
+    {
+        <section class="offer">
+            <h2><span class="bin code">@row.Site.Code</span> <a href="/b/@Shell.TenantId/stock/@row.Item.Id?site=@row.Site.Id">@ItemLine.Name(row.Item)</a></h2>
+            <p><strong>@Suggest(row)</strong></p>
+            <dl class="sum">
+                <div><dt>@L("Available now", "Siap jual sekarang")</dt><dd>@Q(row, row.Available)</dd></div>
+                @foreach (var due in row.Inbound) { <div><dt><a href="@Link(due)">@due.From, @due.Number</a>, @Day(due.Due)</dt><dd>+@Numbers.Format(due.Quantity, Shell.Locale)</dd></div> }
+                <div><dt>@L("Expected stock", "Perkiraan stok")</dt><dd><strong>@Q(row, row.Projected)</strong></dd></div>
+                <div><dt>@L("Lowest you want", "Batas terendah")</dt><dd>@Q(row, row.Minimum)</dd></div>
+                <div><dt>@L("After buying", "Setelah dibeli")</dt><dd>@Q(row, row.Suggestion!.Result)</dd></div>
+            </dl>
+            @if (row.Suggestion!.Extra > 0) { <p class="hint">@L($"{Q(row, row.Suggestion.Extra)} more than your target of {Numbers.Format(row.Target, Shell.Locale)}, because {ItemLine.PackName(row.Pack)} comes in full packs.", $"{Q(row, row.Suggestion.Extra)} lebih dari target {Numbers.Format(row.Target, Shell.Locale)}, karena dibeli per {ItemLine.PackName(row.Pack)} utuh.")</p> }
+            @foreach (var due in row.NotCounted) { <p class="hint">@L("Not counted:", "Tidak dihitung:") <a href="@Link(due)">@due.From, @due.Number</a>, @Numbers.Format(due.Quantity, Shell.Locale) @(due.Late ? L($"late since {Day(due.Due)}", $"terlambat sejak {Day(due.Due)}") : L($"only on {Day(due.Due)}", $"baru tiba {Day(due.Due)}"))</p> }
+            @if (row.Elsewhere.Count > 0)
+            {
+                <p>@L("Before you buy:", "Sebelum membeli:") @string.Join(", ", row.Elsewhere.Select(e => L($"{e.Site.Name} can spare {Q(row, e.Spare)}", $"{e.Site.Name} punya sisa {Q(row, e.Spare)}"))).</p>
+            }
+            <div class="actions">
+                @foreach (var spare in row.Elsewhere.Where(e => e.MayMove).Take(2))
+                {
+                    <form method="post" action="@Url(row, "move")"><AntiforgeryToken /><input type="hidden" name="From" value="@spare.Site.Id" /><button class="secondary">@L($"Move from {spare.Site.Code}", $"Pindahkan dari {spare.Site.Code}")<span class="unseen"> @row.Item.Code</span></button></form>
+                }
+                @if (row.MayOrder && row.Supplier is not null)
+                {
+                    <form method="post" action="@Url(row, "order")"><AntiforgeryToken /><button class="primary">@L($"Put on an order for {row.Supplier}", $"Masukkan ke pembelian {row.Supplier}")<span class="unseen"> @row.Item.Code</span></button></form>
+                }
+                else if (row.MayOrder)
+                {
+                    <a class="button secondary" href="/b/@Shell.TenantId/stock/@row.Item.Id?site=@row.Site.Id#Minimum">@L("Choose a supplier first", "Pilih pemasok dulu")</a>
+                }
+            </div>
+            <details class="more" open="@(At == row.RuleId && Error?.Field == "WaitReason")">
+                <summary>@L("Not now", "Jangan sekarang")<span class="unseen"> @row.Item.Code</span></summary>
+                <form method="post" action="@Url(row, "wait")">
+                    <AntiforgeryToken />
+                    <Field Name="WaitReason" Id="@($"wait-{row.RuleId}")" Label="@L("Why wait?", "Mengapa ditunda?")" Error="@(At == row.RuleId ? Error : null)" maxlength="300" required />
+                    <button class="secondary">@L("Save", "Simpan")</button>
+                </form>
+            </details>
+        </section>
+    }
+    @if (decided.Count > 0)
+    {
+        <h2>@L("Already decided", "Sudah diputuskan")</h2>
+        <ul class="rows">
+            @foreach (var row in decided)
+            {
+                <li>
+                    <span class="bin code">@row.Site.Code</span>
+                    <div class="grow">
+                        <a href="/b/@Shell.TenantId/stock/@row.Item.Id?site=@row.Site.Id">@ItemLine.Name(row.Item)</a>
+                        <p>@(row.Decision!.Kind switch
+                        {
+                            AlertDecision.Order => L("On an order that is not sent yet:", "Di pembelian yang belum dikirim:"),
+                            AlertDecision.Transfer => L("On a transfer that is not sent yet:", "Di pemindahan yang belum dikirim:"),
+                            _ => L("Waiting:", "Ditunda:"),
+                        })<text> </text>@if (row.Decision.Id is { } id) { <a href="/b/@Shell.TenantId/@(row.Decision.Kind == AlertDecision.Order ? "orders" : "drafts")/@id">@row.Decision.Number</a> } else { @row.Decision.Reason }</p>
+                        <p class="hint">@row.Decision.By, @At_(row.Decision.At) · @L($"{Q(row, row.Projected)} expected, lowest {Numbers.Format(row.Minimum, Shell.Locale)}", $"perkiraan {Q(row, row.Projected)}, batas {Numbers.Format(row.Minimum, Shell.Locale)}")</p>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    @if (fine.Count > 0)
+    {
+        <details class="more">
+            <summary>@L($"{fine.Count} items have enough", $"{fine.Count} barang masih cukup")</summary>
+            <ul class="rows">
+                @foreach (var row in fine)
+                {
+                    <li>
+                        <span class="bin code">@row.Site.Code</span>
+                        <div class="grow"><a href="/b/@Shell.TenantId/stock/@row.Item.Id?site=@row.Site.Id">@ItemLine.Name(row.Item)</a><p class="hint">@L($"{Q(row, row.Projected)} expected, lowest {Numbers.Format(row.Minimum, Shell.Locale)}", $"perkiraan {Q(row, row.Projected)}, batas {Numbers.Format(row.Minimum, Shell.Locale)}")</p></div>
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public ReorderList View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter] public Guid? At { get; set; }
+
+    private string Url(ReorderRow row, string path) => $"/b/{Shell.TenantId}/reorder/{row.RuleId}/{path}";
+    private string Link(Incoming due) => $"/b/{Shell.TenantId}/{(due.IsOrder ? "orders" : "transfers")}/{due.Id}";
+    private string Q(ReorderRow row, decimal amount) => Quantity(amount, row.Item.BaseUnit, Shell.Locale);
+    private string At_(DateTimeOffset time) => Lang.At(time, Shell.TimeZone);
+
+    private string Suggest(ReorderRow row)
+    {
+        var s = row.Suggestion!;
+        var text = row.Pack.IsBase ? Q(row, s.Units) : $"{Numbers.Format(s.Packs, Shell.Locale)} {row.Pack.Label} ({Q(row, s.Units)})";
+        return row.Supplier is null ? L($"Buy {text}", $"Beli {text}") : L($"Buy {text} from {row.Supplier}", $"Beli {text} dari {row.Supplier}");
+    }
+}

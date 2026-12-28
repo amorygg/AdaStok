@@ -1,4 +1,5 @@
 <Frame Shell="Shell" Site="View.Site" Title="@ItemLine.Name(View.Item)">
+    <Done Code="@Done" />
     <section class="tray" role="status">
         <h2>@(View.Stock is { } stock ? $"{Quantity(stock.Available, View.Item.BaseUnit, Shell.Locale)} {L("available", "siap jual")}" : L("Hidden while you count this item", "Disembunyikan selama Anda menghitung barang ini"))</h2>
         @if (View.Stock is { } here && WorkText.Shelf(here, View.Item.BaseUnit, Shell.Locale) is { } shelf) { <p>@shelf.</p> }
@@ -104,7 +105,7 @@
     </p>
     @if (View.MayCorrect)
     {
-        <details class="more" open="@(Error is not null)">
+        <details class="more" open="@(Error is not null && !Limiting)">
             <summary>@L("Correct this stock", "Koreksi stok ini")</summary>
             <form method="post" action="@Url/correct">
                 <AntiforgeryToken />
@@ -112,10 +113,37 @@
                 <input type="hidden" name="StockVersion" value="@View.Place.Version" />
                 <input type="hidden" name="CommandKey" value="@Guid.NewGuid()" />
                 <p>@L("For an owner working alone. The history shows that nobody else checked it. With staff, use a stock count instead.", "Untuk pemilik yang bekerja sendiri. Riwayat menunjukkan bahwa tidak ada orang lain yang memeriksanya. Jika punya petugas, gunakan hitungan stok.")</p>
-                <Problem Error="Error" LinkToField="false" />
+                <Problem Error="@(Limiting ? null : Error)" LinkToField="false" />
                 <Field Name="Counted" Label="@L($"How many {Unit(View.Item.BaseUnit)} are there at {Spot}?", $"Ada berapa {Unit(View.Item.BaseUnit)} di {Spot}?")" Value="@Counted" Error="Error" inputmode="decimal" autocomplete="off" required />
                 <Field Name="Reason" Label="@L("What explains the difference?", "Apa penyebab selisihnya?")" Value="@Reason" Error="Error" maxlength="300" required />
                 <button class="secondary">@L("Save the correction", "Simpan koreksi")</button>
+            </form>
+        </details>
+    }
+    @if (View.Suppliers is { } suppliers)
+    {
+        <details class="more" id="limits" open="@Limiting">
+            <summary>@(View.Rule is null ? L("Warn me when this runs low", "Ingatkan saat stok menipis") : L($"Low-stock limits: {Numbers.Format(View.Rule.Minimum, Shell.Locale)} to {Numbers.Format(View.Rule.Target, Shell.Locale)}", $"Batas stok: {Numbers.Format(View.Rule.Minimum, Shell.Locale)} sampai {Numbers.Format(View.Rule.Target, Shell.Locale)}"))</summary>
+            <form method="post" action="@Url/limits">
+                <AntiforgeryToken />
+                <input type="hidden" name="Site" value="@View.Site.Id" />
+                <p>@L($"For {View.Site.Name}, all shelves together. Leave both amounts empty to switch this off.", $"Untuk {View.Site.Name}, semua rak digabung. Kosongkan kedua jumlah untuk mematikannya.")</p>
+                <Problem Error="@(Limiting ? Error : null)" LinkToField="false" />
+                <div class="pair">
+                    <Field Name="Minimum" Label="@L($"Suggest buying below ({Unit(View.Item.BaseUnit)})", $"Sarankan beli di bawah ({Unit(View.Item.BaseUnit)})")" Value="@(Limits.Item1 ?? (View.Rule is { } low ? Numbers.Format(low.Minimum, Shell.Locale) : null))" Error="@(Limiting ? Error : null)" inputmode="decimal" autocomplete="off" />
+                    <Field Name="Target" Label="@L($"Buy up to ({Unit(View.Item.BaseUnit)})", $"Beli sampai ({Unit(View.Item.BaseUnit)})")" Value="@(Limits.Item2 ?? (View.Rule is { } full ? Numbers.Format(full.Target, Shell.Locale) : null))" Error="@(Limiting ? Error : null)" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="pair">
+                    <div class="field">
+                        <label for="limit-pack">@L("Bought in", "Dibeli per")</label>
+                        <select id="limit-pack" name="Pack">@foreach (var pack in View.Packs.Where(p => p.RetiredAt is null).OrderByDescending(p => p.Factor)) { <option value="@pack.Id" selected="@(pack.Id == View.Rule?.PackId)">@ItemLine.Contents(pack, View.Item, Shell.Locale)</option> }</select>
+                    </div>
+                    <div class="field">
+                        <label for="limit-supplier">@L("From", "Dari")</label>
+                        <select id="limit-supplier" name="Supplier"><option value="">@L("No supplier yet", "Belum ada pemasok")</option>@foreach (var supplier in suppliers) { <option value="@supplier.Id" selected="@(supplier.Id == View.Rule?.SupplierId)">@supplier.Name</option> }</select>
+                    </div>
+                </div>
+                <button class="secondary">@L("Save the limits", "Simpan batas")</button>
             </form>
         </details>
     }
@@ -134,6 +162,11 @@
     [Parameter] public Error? Error { get; set; }
     [Parameter] public string? Counted { get; set; }
     [Parameter] public string? Reason { get; set; }
+    [Parameter] public string? Done { get; set; }
+    /// <summary>What was typed into the low-stock form when it was refused.</summary>
+    [Parameter] public (string?, string?) Limits { get; set; }
+
+    private bool Limiting => Error?.Field is "Minimum" or "Target" or "Pack" or "Supplier";
 
     private string Url => $"/b/{Shell.TenantId}/stock/{View.Item.Id}";
     private bool Many => View.Places.Count(p => p.Place.Kind == LocationKind.Sellable) > 1;

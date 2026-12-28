@@ -72,6 +72,7 @@
         if (shell.Permissions.Contains(Permissions.Move) && (shell.ManyPlaces || shell.Modules.Contains(Modules.Transfers))) yield return ("moves", L("Move", "Pindah"));
         if (shell.Permissions.Contains(Permissions.Move) || shell.Permissions.Contains(Permissions.ApproveAdjustment)) yield return ("set-aside", L("Set aside", "Disisihkan"));
         if (shell.Modules.Contains(Modules.Purchasing) && (shell.Permissions.Contains(Permissions.ManagePurchasing) || shell.Permissions.Contains(Permissions.ApproveAdjustment))) yield return ("orders", L("Orders", "Pembelian"));
+        if (shell.Modules.Contains(Modules.Reorder) && shell.Permissions.Contains(Permissions.ManagePurchasing)) yield return ("reorder", L("Low stock", "Menipis"));
         if (shell.Modules.Contains(Modules.Counts) && (shell.Permissions.Contains(Permissions.SubmitCount) || shell.Permissions.Contains(Permissions.ApproveAdjustment))) yield return ("counts", L("Count", "Hitung"));
         if (shell.Permissions.Contains(Permissions.ReadStock) && shell.Modules.Contains(Modules.Catalog)) yield return ("catalog", L("Items", "Barang"));
     }

@@ -31,7 +31,7 @@
                         <ul class="codes-of">
                             @foreach (var mark in pack.Codes)
                             {
-                                <li><code>@mark.Code</code> @(mark.Origin == CodeOrigin.Internal ? L("own label", "label sendiri") : L("printed", "tercetak")) @if (mark.Shared) { <span class="state">@L("Shared, staff choose", "Bersama, petugas memilih")</span> }</li>
+                                <li><code>@mark.Code</code> @(mark.Origin == CodeOrigin.Internal ? L("own label", "label sendiri") : L("printed", "tercetak"))<text> </text>@if (mark.Shared) { <span class="state">@L("Shared, staff choose", "Bersama, petugas memilih")</span> }</li>
                             }
                         </ul>
                     }
