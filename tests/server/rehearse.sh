@@ -28,6 +28,8 @@ done
 docker compose ps --format '{{.Service}} {{.Status}}'
 
 step "Reachable only the way it should be"
+# The proxy needs a moment for its certificate.
+for _ in $(seq 60); do curl -skf -o /dev/null https://localhost/health && break; sleep 1; done
 curl -sk -o /dev/null -w '%{http_code}\n' https://localhost/sign-in | grep -x 200
 curl -s -o /dev/null -w '%{redirect_url}\n' http://localhost/sign-in | grep -x https://localhost/sign-in
 curl -sk -H 'Host: jahat.example' https://localhost/sign-in | grep -q AdaStok && { echo "answers to any name"; exit 1; } || echo "answers only to its own name"
