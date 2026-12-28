@@ -616,7 +616,10 @@ public sealed class CatalogPageTests(TestDatabase db)
         await citra.GoAsync(business + "/catalog/new");
         Assert.Equal(HttpStatusCode.Forbidden, citra.Status);
         await citra.GoAsync(business + "/more");
-        Assert.Equal(["Items", "Reports", "Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
+        Assert.Equal(["Items", "Reports", "Short guide to print", "Your account and language", "Switch business"], citra.Page.QuerySelectorAll("main .links a").Select(a => a.TextContent));
+        // The guide holds the work of this role and nothing else.
+        await citra.ClickAsync("Short guide to print");
+        Assert.Equal(["If something goes wrong", "When you leave the counter", "Look something up", "Sell or take goods out"], citra.Page.QuerySelectorAll(".guide h2").Select(h => h.TextContent));
     }
 }
 

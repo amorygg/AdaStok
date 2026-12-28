@@ -1,0 +1,98 @@
+<Frame Shell="Shell" Title="@L("Short guide", "Panduan singkat")">
+    <p class="screen">@L("Only the work that your role does in this business. Print it and keep it at the counter.", "Hanya pekerjaan yang dilakukan peran Anda di usaha ini. Cetak dan simpan di meja kasir.")</p>
+    <p class="screen"><button class="secondary" type="button" data-print hidden>@L("Print the guide", "Cetak panduan")</button></p>
+    <div class="guide">
+        <section>
+            <h2>@L("If something goes wrong", "Jika ada yang salah")</h2>
+            <ul>
+                <li>@L("Nothing changes in stock before you press the last button, which names the amount.", "Stok tidak berubah sebelum Anda menekan tombol terakhir, yang menyebut jumlahnya.")</li>
+                <li>@L("No connection: keep the page open. When it returns, press the button again. It is saved once.", "Tidak ada koneksi: biarkan halaman terbuka. Setelah kembali, tekan tombolnya lagi. Data tersimpan satu kali.")</li>
+                <li>@L("AdaStok is down: write date, item, pack and amount on paper with a running number. Enter each slip once when it is back.", "AdaStok tidak bisa dibuka: tulis tanggal, barang, kemasan, dan jumlah di kertas dengan nomor urut. Masukkan setiap catatan satu kali setelah normal.")</li>
+                <li>@L("Saved something wrong: do not correct it with a second entry. Ask someone who may cancel it.", "Terlanjur menyimpan yang salah: jangan memperbaikinya dengan catatan kedua. Minta orang yang boleh membatalkannya.")</li>
+            </ul>
+        </section>
+        <section>
+            <h2>@L("When you leave the counter", "Saat meninggalkan meja")</h2>
+            <p>@L("Press Lock or change operator. The next person signs in with their own account, so every entry carries the right name.", "Tekan Kunci atau ganti petugas. Orang berikutnya masuk dengan akunnya sendiri, supaya setiap catatan memakai nama yang benar.")</p>
+        </section>
+        @foreach (var (title, steps) in Tasks())
+        {
+            <section>
+                <h2>@title</h2>
+                <ol>@foreach (var step in steps) { <li>@step</li> }</ol>
+            </section>
+        }
+    </div>
+    <script src="/print.js" type="module"></script>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+
+    private bool May(string permission, params string[] modules) => Shell.Permissions.Contains(permission) && (modules.Length == 0 || modules.Any(Shell.Modules.Contains));
+
+    private IEnumerable<(string Title, string[] Steps)> Tasks()
+    {
+        if (May(Permissions.ReadStock))
+            yield return (L("Look something up", "Mencari barang"),
+            [
+                L("Open Stock and scan the pack, or type part of the name.", "Buka Stok lalu pindai kemasannya, atau ketik sebagian namanya."),
+                L("Available is what you may promise now. Goods that are reserved or set aside are not in it.", "Siap jual adalah yang boleh dijanjikan sekarang. Barang yang dipesan atau disisihkan tidak termasuk."),
+            ]);
+        if (May(Permissions.Receive, Modules.DirectReceipt, Modules.Purchasing))
+            yield return (L("Receive a delivery", "Menerima barang"),
+            [
+                L("Open Receive. Enter the supplier and copy the number from the slip.", "Buka Terima. Isi pemasok dan salin nomor surat jalannya."),
+                L("Scan each kind of pack once and enter how many packs you see. Count the goods, not the slip.", "Pindai setiap jenis kemasan satu kali dan isi berapa kemasan yang Anda lihat. Hitung barangnya, bukan surat jalannya."),
+                L("Put damaged or refused goods on their own line with Damaged or refused?", "Catat barang rusak atau ditolak di baris sendiri lewat Rusak atau ditolak?"),
+                L("Review. The button says how many pieces go into stock. Check that number, then press it.", "Tinjau. Tombolnya menyebut berapa buah yang masuk ke stok. Periksa angkanya, lalu tekan."),
+            ]);
+        if (May(Permissions.Issue, Modules.DirectIssue))
+            yield return (L("Sell or take goods out", "Menjual atau mengeluarkan barang"),
+            [
+                L("Open Issue and choose why the goods leave.", "Buka Keluar dan pilih mengapa barangnya keluar."),
+                L("Scan what the customer takes and enter the amount.", "Pindai yang diambil pelanggan dan isi jumlahnya."),
+                L("Review, check the amount on the button, and press it.", "Tinjau, periksa jumlah di tombolnya, lalu tekan."),
+            ]);
+        if (May(Permissions.Reserve, Modules.Reservations))
+            yield return (L("Keep goods for a customer", "Menyimpan barang untuk pelanggan"),
+            [
+                L("Open Reserve. Enter the customer and the last day.", "Buka Pesanan. Isi nama pelanggan dan hari terakhirnya."),
+                L("Add the goods and confirm. Nobody else can sell them until that day.", "Tambahkan barangnya dan konfirmasi. Tidak ada yang bisa menjualnya ke orang lain sampai hari itu."),
+                L("When the customer comes, open the reservation and hand the goods over from there.", "Saat pelanggan datang, buka pesanannya dan serahkan barangnya dari sana."),
+            ]);
+        if (May(Permissions.StartReturn, Modules.Returns))
+            yield return (L("Take goods back", "Menerima retur"),
+            [
+                L("Open Returns and find the sale by its number or by scanning the item.", "Buka Retur dan cari penjualannya lewat nomor atau dengan memindai barangnya."),
+                L("Check size and color against the sale and enter what came back.", "Cocokkan ukuran dan warna dengan penjualannya dan isi yang kembali."),
+                L("The goods are set aside. Someone decides later whether they go back on sale.", "Barangnya disisihkan. Nanti ada yang memutuskan apakah dijual lagi."),
+            ]);
+        if (May(Permissions.Move, Modules.Transfers))
+            yield return (L("Send goods to another site and receive them", "Mengirim barang ke lokasi lain dan menerimanya"),
+            [
+                L("Sender: open Move, choose both sites, add the goods and send.", "Pengirim: buka Pindah, pilih kedua lokasi, tambahkan barangnya, lalu kirim."),
+                L("Receiver: open the transfer on the Today page and count what really arrived.", "Penerima: buka pengirimannya di halaman Hari ini dan hitung yang benar-benar tiba."),
+                L("What is missing stays open until it arrives or somebody settles it.", "Yang kurang tetap terbuka sampai tiba atau ada yang menyelesaikannya."),
+            ]);
+        if (May(Permissions.SubmitCount, Modules.Counts))
+            yield return (L("Count stock", "Menghitung stok"),
+            [
+                L("Open the count on the Today page. AdaStok does not show how many there should be.", "Buka hitungannya di halaman Hari ini. AdaStok tidak menunjukkan jumlah yang seharusnya."),
+                L("Enter what you see. Write 0 when none is there, and leave the field empty when you did not look.", "Isi yang Anda lihat. Tulis 0 jika tidak ada, dan kosongkan jika belum dilihat."),
+                L("Hand it in. If stock moved while you counted, AdaStok asks you to count that item again.", "Serahkan. Jika stok bergerak saat Anda menghitung, AdaStok meminta barang itu dihitung ulang."),
+            ]);
+        if (May(Permissions.ApproveAdjustment))
+            yield return (L("Approve and cancel", "Menyetujui dan membatalkan"),
+            [
+                L("Open the count on the Today page and look at the differences. Write what explains them, or send it back.", "Buka hitungannya di halaman Hari ini dan lihat selisihnya. Tulis penyebabnya, atau kembalikan."),
+                L("To undo a wrong document, open it and choose Cancel this document. Both stay in the history.", "Untuk membatalkan dokumen yang salah, buka dokumennya dan pilih Batalkan dokumen ini. Keduanya tetap ada di riwayat."),
+            ]);
+        if (May(Permissions.ManagePurchasing, Modules.Purchasing))
+            yield return (L("Order from a supplier", "Memesan ke pemasok"),
+            [
+                L("Open Low stock for suggestions, or Orders to start one yourself.", "Buka Menipis untuk melihat saran, atau Pembelian untuk memulai sendiri."),
+                L("Check pack, amount and price. Mark the order as sent only after the supplier has it.", "Periksa kemasan, jumlah, dan harganya. Tandai terkirim hanya setelah pemasok menerimanya."),
+            ]);
+    }
+}

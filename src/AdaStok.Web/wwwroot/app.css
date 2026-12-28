@@ -56,6 +56,8 @@
 html { -webkit-text-size-adjust: 100%; }
 /* The bar at the bottom of a phone must never cover what has the focus. */
 @media (max-width: 39.99rem) { html { scroll-padding-bottom: 6rem; } }
+/* With very large letters the bar would take a third of the screen, so it scrolls away with the page. */
+@media (max-width: 14em) { body .tabs { position: static; } }
 body {
   margin: 0;
   min-height: 100dvh;
@@ -290,6 +292,12 @@ summary:active { color: var(--action-down); }
 .steps { counter-reset: step; display: grid; gap: 1.5rem; }
 .steps > li { counter-increment: step; display: grid; gap: 0.75rem; }
 .steps > li::before { content: counter(step); display: grid; place-items: center; width: 2rem; height: 2rem; border: 2px solid var(--ink); border-radius: 3px; font-weight: 700; }
+.guide { display: grid; gap: 0.5rem 2rem; }
+.guide section { display: grid; gap: 0.5rem; align-content: start; break-inside: avoid; }
+.guide :is(ol, ul) { display: grid; gap: 0.375rem; padding-left: 1.5rem; }
+.guide ol { list-style: decimal; }
+.guide ul { list-style: disc; }
+.guide li::marker { font-weight: 700; }
 /* White in both themes, because phone cameras need the light margin */
 .qr { width: 13rem; padding: 0.5rem; background: #ffffff; border: 1px solid var(--edge); }
 .qr svg { display: block; width: 100%; height: auto; }
@@ -330,7 +338,7 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
   .tabs a[aria-current], .tabs .here a { border-bottom-color: var(--action); }
   main { padding: 2rem 1.5rem 4rem; }
   h1 { font-size: 2rem; }
-  .pair, .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
+  .pair, .checks, .guide { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
   .filters { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
   .filters button { justify-self: start; }
   .sums :is(th, td) { padding-right: 0.75rem; }
@@ -358,7 +366,10 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
 }
 
 @media (forced-colors: active) {
-  .tabs a[aria-current], .tabs .here a { border-color: Highlight; }
+  /* These colors turn transparent borders into visible ones, which would mark every tab. */
+  .tabs a, .tabs .here a:not([aria-current]) { border-color: Canvas !important; }
+  .tabs a[aria-current] { border-color: Highlight !important; }
+  @media (max-width: 63.99rem) { .tabs .here a { border-color: Highlight !important; } }
 }
 
 /* Labels are sized in millimeters. A bar is 0.375 mm, exactly three dots on a common 203 dpi label printer. */
@@ -402,6 +413,9 @@ td::before { content: attr(data-label) ": "; color: var(--muted); }
   .top, .tabs, form, .skip, .button, .screen, .note { display: none; }
   main:has(.labels) { max-width: none; padding: 0; gap: 0; display: block; }
   main:has(.labels) > :not(.labels) { display: none; }
+  .guide { display: block; columns: 2; column-gap: 10mm; font-size: 10.5pt; }
+  .guide section { margin-bottom: 5mm; }
+  .guide h2 { margin-top: 0; font-size: 12.5pt; }
   .small .label { page: small; break-after: page; }
   .large .label { page: large; break-after: page; }
   .labels .label:last-child { break-after: auto; }

@@ -140,6 +140,11 @@ internal static class Businesses
                 : Reply.Show(http, published, _ => Results.LocalRedirect($"/b/{tenant}/settings?done=published"));
         });
 
+        business.MapGet("/guide", async (Guid tenant, HttpContext http, TenantGate gate, CancellationToken cancel) =>
+        {
+            var visit = await gate.RunAsync<bool>(http.User.Caller(), tenant, Needs.Membership, _ => Task.FromResult<Outcome<bool>>(true), cancel);
+            return Reply.Show(http, visit, _ => Reply.Page<GuidePage>(new { visit.Shell }));
+        });
         business.MapGet("/history", async (Guid tenant, long? before, HttpContext http, History history, CancellationToken cancel) =>
         {
             var visit = await history.ListAsync(http.User.Caller(), tenant, before, cancel);
