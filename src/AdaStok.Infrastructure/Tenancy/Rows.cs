@@ -5,7 +5,8 @@ public abstract class TenantRow
     public Guid TenantId { get; set; }
 }
 
-public enum BusinessStatus { Setup, Active, Suspended, Closed }
+/// <summary>Paused is the owner's own choice and only stops changes. Suspended and Closed are set by the person who runs the server and stop everything.</summary>
+public enum BusinessStatus { Setup, Active, Paused, Suspended, Closed }
 
 public sealed class Business : TenantRow
 {

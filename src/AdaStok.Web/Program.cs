@@ -1,6 +1,5 @@
 using System.Globalization;
 using AdaStok.Infrastructure;
-using AdaStok.Infrastructure.Database;
 using AdaStok.Infrastructure.Identity;
 using AdaStok.Infrastructure.Mail;
 using AdaStok.Web;
@@ -9,19 +8,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
 
 var builder = WebApplication.CreateBuilder(args);
-string Connection(string name) => builder.Configuration.GetConnectionString(name)
-    ?? throw new InvalidOperationException($"Set ConnectionStrings:{name}. For development, run scripts/dev-db.ps1 start.");
-
-if (args.Contains("migrate"))
-{
-    // Uses the owner login. The running app never has these rights.
-    await DatabaseSetup.MigrateAsync(Connection("Owner"));
-    Console.WriteLine("The database is up to date.");
-    return;
-}
+if (await Commands.RunAsync(args, builder.Configuration) is { } code) return code;
 
 var services = builder.Services;
-services.AddAdaStokData(Connection("App"));
+services.AddAdaStokData(Commands.Connection(builder.Configuration, "App"));
 services.AddHostedService<Clock>();
 builder.AddHosting();
 services.AddIdentityCore<AppUser>(options =>
@@ -132,6 +122,8 @@ app.MapOrders();
 app.MapReturns();
 app.MapReorder();
 app.MapReports();
+app.MapLeaving();
 app.Run();
+return 0;
 
 public partial class Program;

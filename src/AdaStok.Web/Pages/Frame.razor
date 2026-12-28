@@ -34,6 +34,10 @@
     </ul>
 </nav>
 <main id="content">
+    @if (Shell.Paused)
+    {
+        <p class="note"><strong>@L("Paused.", "Dijeda.")</strong> @L("You can look at everything, but nobody can change anything.", "Anda bisa melihat semuanya, tetapi tidak ada yang bisa mengubah apa pun.")@(" ")@if (Shell.Permissions.Contains(Permissions.PublishSettings)) { <a href="@Url("leaving")">@L("Resume the business", "Lanjutkan usaha")</a> }</p>
+    }
     <h1>@Title</h1>
     @ChildContent
 </main>
@@ -48,7 +52,8 @@
     private string Url(string path) => $"/b/{Shell.TenantId}/{path}";
     // Opening counts are reached from Items, so that tab stays marked.
     private bool IsHere(string path) => Http.Request.Path.StartsWithSegments(Url(path)) || path == "catalog" && Http.Request.Path.StartsWithSegments(Url("imports"))
-        || path == "stock" && Http.Request.Path.StartsWithSegments(Url("documents")) || path == "returns" && Http.Request.Path.StartsWithSegments(Url("exchanges")) || path == "moves" && Http.Request.Path.StartsWithSegments(Url("transfers"));
+        || path == "stock" && Http.Request.Path.StartsWithSegments(Url("documents")) || path == "returns" && Http.Request.Path.StartsWithSegments(Url("exchanges")) || path == "moves" && Http.Request.Path.StartsWithSegments(Url("transfers"))
+        || path == "settings" && Http.Request.Path.StartsWithSegments(Url("leaving"));
 
     private string SitesInReach() => Shell.Sites switch
     {

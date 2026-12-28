@@ -42,6 +42,7 @@ public static class ServiceSetup
         services.AddSingleton<ReportService>();
         services.AddSingleton<Exceptions>();
         services.AddSingleton<Checkups>();
+        services.AddSingleton<Departure>();
         return services;
     }
 }

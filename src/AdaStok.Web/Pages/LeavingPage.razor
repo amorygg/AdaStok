@@ -1,0 +1,39 @@
+<Frame Shell="Shell" Title="@L("Pause or leave", "Jeda atau berhenti")">
+    <Done Code="@Done" />
+    <h2>@L("Take everything along", "Bawa semua data")</h2>
+    <p>@L("One archive with every item, document, change and person of this business, and a check that all stock agrees with its history. Another system or an accountant can read it without AdaStok.", "Satu arsip berisi semua barang, dokumen, perubahan, dan orang di usaha ini, beserta pemeriksaan bahwa semua stok cocok dengan riwayatnya. Sistem lain atau akuntan bisa membacanya tanpa AdaStok.")</p>
+    @if (View.MayDownload)
+    {
+        <form method="post" action="/b/@Shell.TenantId/leaving/download">
+            <AntiforgeryToken />
+            <button class="secondary">@L("Download everything (.zip)", "Unduh semuanya (.zip)")</button>
+        </form>
+    }
+    @if (View.Paused)
+    {
+        <h2>@L("This business is paused", "Usaha ini sedang dijeda")</h2>
+        <p>@L("Everybody can look, and nobody can change anything. A download now is the final state.", "Semua orang bisa melihat, dan tidak ada yang bisa mengubah apa pun. Unduhan sekarang adalah keadaan terakhir.")</p>
+        <form method="post" action="/b/@Shell.TenantId/leaving/resume">
+            <AntiforgeryToken />
+            <button class="primary">@L("Resume the business", "Lanjutkan usaha")</button>
+        </form>
+    }
+    else
+    {
+        <h2>@L("Pause the business", "Jeda usaha")</h2>
+        <p>@L("From that moment nobody can receive, sell, count or change anything here, until you resume. Unfinished drafts stay as they are. Use it before a final download, or when the shop closes for a while.", "Sejak saat itu tidak ada yang bisa menerima, menjual, menghitung, atau mengubah apa pun di sini, sampai Anda melanjutkannya. Draf yang belum selesai tetap seperti adanya. Gunakan ini sebelum unduhan terakhir, atau saat toko tutup sementara.")</p>
+        <form method="post" action="/b/@Shell.TenantId/leaving/pause">
+            <AntiforgeryToken />
+            <button class="danger">@L("Pause now", "Jeda sekarang")</button>
+        </form>
+    }
+    <h2>@L("Close the account", "Tutup akun usaha")</h2>
+    <p>@L("Pause the business and check your download first. Then ask the person who runs this AdaStok server to close it, and agree when the data is deleted. That cannot be undone from here.", "Jeda usaha dan periksa unduhan Anda dulu. Lalu minta pengelola server AdaStok ini menutupnya, dan sepakati kapan datanya dihapus. Itu tidak bisa dibatalkan dari sini.")</p>
+    <p><a href="/b/@Shell.TenantId/settings">@L("Back to settings", "Kembali ke pengaturan")</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public DepartureView View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+}

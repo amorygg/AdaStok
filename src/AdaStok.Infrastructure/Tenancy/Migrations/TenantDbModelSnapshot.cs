@@ -2059,7 +2059,7 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
 
                     b.ToTable("businesses", "adastok", t =>
                         {
-                            t.HasCheckConstraint("status_known", "status IN ('setup','active','suspended','closed')");
+                            t.HasCheckConstraint("status_known", "status IN ('setup','active','paused','suspended','closed')");
                         });
                 });
 

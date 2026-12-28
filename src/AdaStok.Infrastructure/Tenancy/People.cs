@@ -175,7 +175,8 @@ public sealed class People(TenantGate gate, TimeProvider clock)
             var now = clock.GetUtcNow();
             var invitation = await db.Invitations.Include(i => i.Role)
                 .SingleOrDefaultAsync(i => i.SecretHash == hash && i.AcceptedAt == null && i.RevokedAt == null && i.ExpiresAt > now, cancel);
-            return invitation is null || business.Status is BusinessStatus.Suspended or BusinessStatus.Closed ? gone : await work(db, business, invitation);
+            if (invitation is null || business.Status is BusinessStatus.Suspended or BusinessStatus.Closed) return gone;
+            return change && business.Status == BusinessStatus.Paused ? new Error(ErrorKind.Forbidden, "business_paused") : await work(db, business, invitation);
         }, cancel);
         return result.Error is { Code: "not_found" } ? gone : result;
     }

@@ -15,9 +15,10 @@ public enum Reach { AnySite, Site, WholeBusiness }
 
 /// <summary>
 /// What an operation needs. AccessChange serializes changes to people, roles, sites and settings. Snapshot reads everything
-/// as of one moment, for files that must add up while others keep working.
+/// as of one moment, for files that must add up while others keep working. WhilePaused marks the few changes that a paused
+/// business still allows.
 /// </summary>
-public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySite, Guid? SiteId = null, bool AccessChange = false, string? Module = null, bool Snapshot = false)
+public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySite, Guid? SiteId = null, bool AccessChange = false, string? Module = null, bool Snapshot = false, bool WhilePaused = false)
 {
     public static readonly Needs Membership = new();
     public static Needs BusinessWide(string permission) => new(permission, Reach.WholeBusiness);
@@ -27,7 +28,7 @@ public sealed record Needs(string? Permission = null, Reach Reach = Reach.AnySit
 public sealed record SiteView(Guid Id, string Code, string Name, bool Active);
 
 /// <summary>What every business page shows around its content.</summary>
-public sealed record Shell(Guid TenantId, string BusinessName, string MemberName, string TimeZone, string Locale, IReadOnlySet<string> Permissions, IReadOnlyList<SiteView> Sites, IReadOnlySet<string> Modules, bool ManyPlaces);
+public sealed record Shell(Guid TenantId, string BusinessName, string MemberName, string TimeZone, string Locale, IReadOnlySet<string> Permissions, IReadOnlyList<SiteView> Sites, IReadOnlySet<string> Modules, bool ManyPlaces, bool Paused);
 
 public sealed record Visit<T>(Shell? Shell, Outcome<T> Result);
 
@@ -106,6 +107,10 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
             if (needs.Module is { } module && !settings.Modules.Contains(module))
                 return new Error(ErrorKind.Forbidden, "module_off", module, await ManagersAsync(db, now, cancel));
 
+            // The database itself refuses every change from here on, so no feature can forget to ask.
+            if (business.Status == BusinessStatus.Paused && !needs.WhilePaused)
+                await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", cancel);
+
             var outcome = await work(scope);
             if (!outcome.Ok || !needs.AccessChange)
                 return outcome;
@@ -145,7 +150,7 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
     internal Task<Outcome<T>> AutomaticallyAsync<T>(Guid tenantId, Func<TenantScope, Task<Outcome<T>>> work, CancellationToken cancel) =>
         InBusinessAsync<T>(tenantId, false, async (db, business) =>
         {
-            if (business.Status is BusinessStatus.Suspended or BusinessStatus.Closed) return Error.NotFound;
+            if (business.Status is BusinessStatus.Paused or BusinessStatus.Suspended or BusinessStatus.Closed) return Error.NotFound;
             var now = clock.GetUtcNow();
             var self = await db.Memberships.SingleOrDefaultAsync(m => m.Automatic, cancel);
             if (self is null)
@@ -215,7 +220,7 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
             .OrderBy(s => s.Code).Select(s => new SiteView(s.Id, s.Code, s.Name, s.Active)).ToListAsync(cancel);
         return new(scope.TenantId, scope.Business.DisplayName, scope.Member.DisplayName, scope.Settings.TimeZone, scope.Settings.Locale,
             scope.Grants.SelectMany(g => g.Permissions).ToHashSet(), sites, scope.Settings.Modules.ToHashSet(),
-            await scope.Db.Locations.AnyAsync(l => l.Active && !l.IsMain && l.Kind == LocationKind.Sellable, cancel));
+            await scope.Db.Locations.AnyAsync(l => l.Active && !l.IsMain && l.Kind == LocationKind.Sellable, cancel), scope.Business.Status == BusinessStatus.Paused);
     }
 
     private static Task BindAsync(TenantDb db, Guid tenantId, CancellationToken cancel) =>
@@ -236,12 +241,18 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
                 await transaction.CommitAsync(cancel);
                 return outcome;
             }
+            catch (Exception e) when (IsState(e, PostgresErrorCodes.ReadOnlySqlTransaction))
+            {
+                return new Error(ErrorKind.Forbidden, "business_paused");
+            }
             catch (Exception e) when (attempt < Attempts && IsTransient(e))
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(20 * attempt), cancel);
             }
         }
     }
+
+    private static bool IsState(Exception e, string state) => (e as PostgresException ?? e.InnerException as PostgresException)?.SqlState == state;
 
     private static bool IsTransient(Exception e) =>
         (e as PostgresException ?? e.InnerException as PostgresException)?.SqlState

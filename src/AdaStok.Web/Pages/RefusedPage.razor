@@ -4,7 +4,7 @@
 }
 else
 {
-    <Frame Shell="Shell" Title="@L("No access", "Tidak ada akses")">
+    <Frame Shell="Shell" Title="@(Error.Code == "business_paused" ? L("Not saved", "Belum tersimpan") : L("No access", "Tidak ada akses"))">
         <p>@Message(Error)</p>
         @if (Error.Names is { Count: > 0 } names)
         {

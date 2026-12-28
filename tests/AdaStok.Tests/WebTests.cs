@@ -1296,6 +1296,30 @@ public sealed class WorkPageTests(TestDatabase db)
     }
 
     [Fact]
+    public async Task An_owner_pauses_the_shop_takes_the_data_along_and_resumes()
+    {
+        var (ani, business) = await ShopAsync("Toko Jeda");
+        await ani.GoAsync(business + "/settings");
+        await ani.ClickAsync("Pause the business, or take all data along");
+        await ani.SubmitAsync(business + "/leaving/pause");
+        Assert.Contains("Paused. Nobody can change anything until you resume.", ani.Text);
+        await ani.GoAsync(business + "/today");
+        Assert.Contains("You can look at everything, but nobody can change anything. Resume the business", ani.Text);
+        await ani.GoAsync(business + "/receive");
+        await ani.SubmitAsync(business + "/receive", ("Supplier", "Toko Sumber"), ("SlipNo", "SJ-1"));
+        Assert.Equal(("Not saved", HttpStatusCode.Forbidden), (ani.Heading, ani.Status));
+        Assert.Contains("What you typed was not saved.", ani.Text);
+        await ani.ClickAsync("Resume the business");
+        await ani.SubmitAsync(business + "/leaving/download");
+        Assert.Equal((HttpStatusCode.OK, "application/zip", true), (ani.Status, ani.Response.Content.Headers.ContentType!.MediaType, ani.Response.Headers.CacheControl!.NoStore));
+        await ani.GoAsync(business + "/leaving");
+        await ani.SubmitAsync(business + "/leaving/resume");
+        Assert.Contains("Resumed. Everybody can work again.", ani.Text);
+        await ani.GoAsync(business + "/today");
+        Assert.DoesNotContain("Paused", ani.Text);
+    }
+
+    [Fact]
     public async Task On_a_shared_station_the_next_operator_sees_no_prices_and_inherits_no_draft()
     {
         var (ani, business) = await ShopAsync("Toko Bergantian");

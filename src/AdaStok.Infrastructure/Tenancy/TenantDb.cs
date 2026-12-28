@@ -61,7 +61,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
 
         model.Entity<Business>(b =>
         {
-            b.ToTable("businesses", t => t.HasCheckConstraint("status_known", "status IN ('setup','active','suspended','closed')"));
+            b.ToTable("businesses", t => t.HasCheckConstraint("status_known", "status IN ('setup','active','paused','suspended','closed')"));
             b.HasKey(x => x.TenantId);
             b.Property(x => x.TenantId).ValueGeneratedNever();
             b.Property(x => x.DisplayName).HasMaxLength(100);
