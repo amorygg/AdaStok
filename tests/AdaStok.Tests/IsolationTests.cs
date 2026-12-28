@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using AdaStok.Core.Access;
 using AdaStok.Infrastructure.Tenancy;
 using Npgsql;
@@ -142,6 +143,22 @@ public sealed class IsolationTests(TestDatabase db)
         var a = await db.NewBusinessAsync(ani);
         var error = await Assert.ThrowsAsync<PostgresException>(() => RunAsync(db.OwnerConnection, a, sql));
         Assert.Equal("55000", error.SqlState);
+    }
+
+    [Fact]
+    public async Task Either_safeguard_is_enough_when_the_other_one_fails()
+    {
+        var (ani, budi) = (await db.NewPersonAsync("Ani"), await db.NewPersonAsync("Budi"));
+        var (hers, his) = (await db.NewBusinessAsync(ani), await db.NewBusinessAsync(budi));
+        // The app names his business by mistake. The database still shows only hers, so nothing is left.
+        Assert.Equal(0, (await db.Gate.RunAsync<int>(ani.Caller, hers, Needs.Membership, async scope => { scope.Db.Bound = his; return await scope.Db.Sites.CountAsync(); })).Result.Value);
+        // The database is bound to his by mistake. The app still asks for hers.
+        Assert.Equal(0, (await db.Gate.RunAsync<int>(ani.Caller, hers, Needs.Membership, async scope =>
+        {
+            await scope.Db.Database.ExecuteSqlAsync($"SELECT set_config('adastok.tenant_id', {his.ToString()}, true)");
+            return await scope.Db.Sites.CountAsync();
+        })).Result.Value);
+        Assert.Equal(1, (await db.Gate.RunAsync<int>(ani.Caller, hers, Needs.Membership, async scope => await scope.Db.Sites.CountAsync())).Result.Value);
     }
 
     [Fact]

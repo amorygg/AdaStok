@@ -123,12 +123,27 @@ public sealed class ReportService(TenantGate gate)
             scope.Now, scope.Member.DisplayName, scope.Settings.TimeZone, scope.Can(Permissions.RunExport, site.Id));
     }
 
-    /// <summary>The items of one batch in code order, and the code to continue after.</summary>
-    private static async Task<(IReadOnlyList<ItemRow> Items, List<Guid> Ids, string? Next)> ItemsAsync(IQueryable<Sku> query, string? after, int take, CancellationToken cancel)
+    /// <summary>
+    /// The items of one batch in code order, and the code to continue after. It walks along the codes a step at a time and
+    /// asks which of those items belong on the report. Asked as one question, the database sorts the whole catalog for
+    /// every batch whenever it misjudges how many items there are.
+    /// </summary>
+    private static async Task<(IReadOnlyList<ItemRow> Items, List<Guid> Ids, string? Next)> ItemsAsync(TenantDb db, IQueryable<Sku> query, Func<IReadOnlyCollection<Guid>, IQueryable<Guid>> belong, string? after, int take, CancellationToken cancel)
     {
-        var rows = await Items.RowsAsync(query.Where(s => after == null || string.Compare(s.CodeKey, after) > 0).OrderBy(s => s.CodeKey).Take(take + 1), cancel);
-        var page = rows.Take(take).ToList();
-        return (page, [.. page.Select(i => i.Id)], rows.Count > take ? page[^1].Code.ToUpperInvariant() : null);
+        const int step = 500;
+        var (found, from, more) = (new List<(Guid Id, string Key)>(), after, true);
+        while (more && found.Count <= take)
+        {
+            var seen = await query.Where(s => from == null || string.Compare(s.CodeKey, from) > 0).OrderBy(s => s.CodeKey).Select(s => new { s.Id, s.CodeKey }).Take(step).ToListAsync(cancel);
+            var ids = seen.Select(s => s.Id).ToList();
+            var wanted = seen.Count == 0 ? [] : await belong(ids).ToHashSetAsync(cancel);
+            found.AddRange(seen.Where(s => wanted.Contains(s.Id)).Select(s => (s.Id, s.CodeKey)));
+            more = seen.Count == step;
+            if (more) from = seen[^1].CodeKey;
+        }
+        var page = found.Take(take).Select(f => f.Id).ToList();
+        var rows = await Items.RowsAsync(db.Skus.Where(s => page.Contains(s.Id)).OrderBy(s => s.CodeKey), cancel);
+        return (rows, page, found.Count > take ? found[take - 1].Key : null);
     }
 
     private static IQueryable<Sku> Asked(TenantScope scope, ReportCover cover, IReadOnlySet<Guid> hidden)
@@ -141,7 +156,7 @@ public sealed class ReportService(TenantGate gate)
     private static async Task<Batch<PlaceRow>> StockAsync(TenantScope scope, ReportCover cover, IReadOnlySet<Guid> hidden, string? after, int take, CancellationToken cancel)
     {
         var (db, site) = (scope.Db, cover.Site.Id);
-        var (items, ids, next) = await ItemsAsync(Asked(scope, cover, hidden).Where(s => db.Balances.Any(b => b.SkuId == s.Id && b.OnHand > 0 && b.Location.SiteId == site && b.Location.Kind != LocationKind.Transit)), after, take, cancel);
+        var (items, ids, next) = await ItemsAsync(db, Asked(scope, cover, hidden), some => db.Balances.Where(b => some.Contains(b.SkuId) && b.OnHand > 0 && b.Location.SiteId == site && b.Location.Kind != LocationKind.Transit).Select(b => b.SkuId), after, take, cancel);
         var rows = (await db.Balances.AsNoTracking().Where(b => ids.Contains(b.SkuId) && b.OnHand > 0 && b.Location.SiteId == site && b.Location.Kind != LocationKind.Transit)
             .Select(b => new { b.SkuId, b.OnHand, b.Reserved, Place = new PlaceView(b.LocationId, b.Location.SiteId, b.Location.Code, b.Location.Name, b.Location.Kind, b.Location.IsMain, b.Location.Active), Stopped = db.Freezes.Any(f => f.EndedAt == null && f.SkuId == b.SkuId && f.LocationId == b.LocationId) }).ToListAsync(cancel)).ToLookup(b => b.SkuId);
         var fields = await Fields.ActiveAsync(db, cancel);
@@ -154,8 +169,8 @@ public sealed class ReportService(TenantGate gate)
     {
         var (db, site, start, end) = (scope.Db, cover.Site.Id, Ledger.EndOf(scope, cover.From.AddDays(-1)), Ledger.EndOf(scope, cover.To));
         // Goods that are gone now still belong on the statement when they moved since the period began.
-        var (items, ids, next) = await ItemsAsync(Asked(scope, cover, hidden).Where(s => db.Balances.Any(b => b.SkuId == s.Id && b.Location.SiteId == site && b.Location.Kind != LocationKind.Transit
-            && (b.OnHand > 0 || db.Movements.Any(m => m.SkuId == b.SkuId && m.LocationId == b.LocationId && m.Posting.PostedAt >= start)))), after, take, cancel);
+        var (items, ids, next) = await ItemsAsync(db, Asked(scope, cover, hidden), some => db.Balances.Where(b => some.Contains(b.SkuId) && b.Location.SiteId == site && b.Location.Kind != LocationKind.Transit
+            && (b.OnHand > 0 || db.Movements.Any(m => m.SkuId == b.SkuId && m.LocationId == b.LocationId && m.Posting.PostedAt >= start))).Select(b => b.SkuId), after, take, cancel);
         var sums = (await (from m in db.Movements.AsNoTracking()
                            join o in db.Postings on m.Posting.ReversesId equals (Guid?)o.Id into undone
                            from o in undone.DefaultIfEmpty()
@@ -189,18 +204,17 @@ public sealed class ReportService(TenantGate gate)
         var (db, site, today) = (scope.Db, cover.Site.Id, Ledger.Today(scope));
         var limit = today.AddDays(-cover.Days);
         var sold = Sources.Standing(db).Where(l => l.Document.SiteId == site && l.Document.Kind == DocumentKind.Issue && l.Document.Reason == "sale" && l.Quantity > 0);
-        // The items that did sell, found once. Asking about every item on its own never finished in a large shop.
-        var recent = sold.Where(l => l.Document.OccurredOn > limit).Select(l => l.SkuId);
-        var (items, ids, next) = await ItemsAsync(Asked(scope, cover, hidden).Where(s => db.Balances.Any(b => b.SkuId == s.Id && b.OnHand > 0 && b.Location.SiteId == site && b.Location.Kind == LocationKind.Sellable)
-            && !recent.Any(sku => sku == s.Id)), after, take, cancel);
+        var recent = sold.Where(l => l.Document.OccurredOn > limit);
+        var (items, ids, next) = await ItemsAsync(db, Asked(scope, cover, hidden), some => db.Balances.Where(b => some.Contains(b.SkuId) && b.OnHand > 0 && b.Location.SiteId == site && b.Location.Kind == LocationKind.Sellable
+            && !recent.Where(l => some.Contains(l.SkuId)).Any(l => l.SkuId == b.SkuId)).Select(b => b.SkuId), after, take, cancel);
         var stock = await db.Balances.AsNoTracking().Where(b => ids.Contains(b.SkuId) && b.Location.SiteId == site && b.Location.Kind == LocationKind.Sellable).GroupBy(b => b.SkuId).Select(g => new { g.Key, Sum = g.Sum(b => b.OnHand) }).ToDictionaryAsync(g => g.Key, g => g.Sum, cancel);
-        var sales = await sold.Where(l => ids.Contains(l.SkuId)).GroupBy(l => l.SkuId).Select(g => new { g.Key, Last = g.Max(l => l.Document.OccurredOn) }).ToDictionaryAsync(g => g.Key, g => g.Last, cancel);
-        var came = await Sources.Standing(db).Where(l => ids.Contains(l.SkuId) && l.Quantity > 0 && l.Condition == Condition.Good && l.Document.SiteId == site && (l.Document.Kind == DocumentKind.Receipt || l.Document.Kind == DocumentKind.Opening || l.Document.Kind == DocumentKind.Arrival))
-            .GroupBy(l => l.SkuId).Select(g => new { g.Key, Last = g.Max(l => l.Document.OccurredOn) }).ToDictionaryAsync(g => g.Key, g => g.Last, cancel);
+        var arrivals = Sources.Standing(db).Where(l => l.Quantity > 0 && l.Condition == Condition.Good && l.Document.SiteId == site && (l.Document.Kind == DocumentKind.Receipt || l.Document.Kind == DocumentKind.Opening || l.Document.Kind == DocumentKind.Arrival));
+        // Asked for one item at a time inside one query, so the database starts from the item and not from every document.
+        var last = await db.Skus.Where(s => ids.Contains(s.Id)).Select(s => new { s.Id, Sale = sold.Where(l => l.SkuId == s.Id).Max(l => (DateOnly?)l.Document.OccurredOn), Arrival = arrivals.Where(l => l.SkuId == s.Id).Max(l => (DateOnly?)l.Document.OccurredOn) }).ToDictionaryAsync(s => s.Id, cancel);
         int? Since(DateOnly? day) => day is { } d ? today.DayNumber - d.DayNumber : null;
         return new([.. items.Select(i =>
         {
-            DateOnly? sale = sales.TryGetValue(i.Id, out var s) ? s : null, arrival = came.TryGetValue(i.Id, out var a) ? a : null;
+            var (sale, arrival) = (last[i.Id].Sale, last[i.Id].Arrival);
             return new SlowRow(i, stock[i.Id], sale, Since(sale), arrival, Since(arrival));
         })], next);
     }
@@ -257,21 +271,38 @@ public sealed class ReportService(TenantGate gate)
         Func<IQueryable<Movement>, IQueryable<TRaw>> select, Func<TRaw, (DateTimeOffset At, long Id)> place, Func<TRaw, Guid> sku, Func<TRaw, ItemRow, TRow> row)
     {
         if (cover.Item is { } only) query = query.Where(m => m.SkuId == only.Id);
-        else if (cover.Find is not null)
-        {
-            var asked = Items.Search(scope.Db, cover.Find).Select(s => s.Id);
-            query = query.Where(m => asked.Contains(m.SkuId));
-        }
         if (hidden.Count > 0) query = query.Where(m => !hidden.Contains(m.SkuId));
         if (after?.Split('_') is [var ticks, var number] && long.TryParse(ticks, NumberStyles.None, CultureInfo.InvariantCulture, out var time) && time <= DateTime.MaxValue.Ticks && long.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
         {
             var last = new DateTimeOffset(time, TimeSpan.Zero);
             query = query.Where(m => m.Posting.PostedAt >= last && (m.Posting.PostedAt > last || m.Id > id));
         }
+        if (cover.Item is null && cover.Find is not null) query = await OnlyAskedAsync(scope.Db, query, cover.Find, take, cancel);
         var rows = await select(query.OrderBy(m => m.Posting.PostedAt).ThenBy(m => m.Id).Take(take + 1)).ToListAsync(cancel);
         var page = rows.Take(take).ToList();
         var skus = page.Select(sku).Distinct().ToList();
         var items = (await Items.RowsAsync(scope.Db.Skus.Where(s => skus.Contains(s.Id)), cancel)).ToDictionary(i => i.Id);
         return new([.. page.Select(r => row(r, items[sku(r)]))], rows.Count > take && place(page[^1]) is var end ? string.Create(CultureInfo.InvariantCulture, $"{end.At.UtcTicks}_{end.Id}") : null);
+    }
+
+    /// <summary>
+    /// Limits movements to the items a word finds. For a few items their own movements are looked up. A word that finds
+    /// thousands is on almost every document, so there it is faster to follow the time and keep what fits.
+    /// </summary>
+    private static async Task<IQueryable<Movement>> OnlyAskedAsync(TenantDb db, IQueryable<Movement> query, string find, int take, CancellationToken cancel)
+    {
+        const int few = 1000, step = 2000;
+        var asked = await Items.Search(db, find).Select(s => s.Id).ToHashSetAsync(cancel);
+        if (asked.Count <= few) return query.Where(m => asked.Contains(m.SkuId));
+        var (found, at, id, more) = (new List<long>(), DateTimeOffset.MinValue, 0L, true);
+        while (more && found.Count <= take)
+        {
+            var (from, after) = (at, id);
+            var seen = await query.Where(m => m.Posting.PostedAt >= from && (m.Posting.PostedAt > from || m.Id > after)).OrderBy(m => m.Posting.PostedAt).ThenBy(m => m.Id).Select(m => new { m.Id, m.SkuId, m.Posting.PostedAt }).Take(step).ToListAsync(cancel);
+            found.AddRange(seen.Where(m => asked.Contains(m.SkuId)).Select(m => m.Id));
+            more = seen.Count == step;
+            if (more) (at, id) = (seen[^1].PostedAt, seen[^1].Id);
+        }
+        return query.Where(m => found.Contains(m.Id));
     }
 }

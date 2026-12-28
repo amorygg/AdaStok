@@ -301,7 +301,7 @@ public sealed class Counts(TenantGate gate)
             if (pack is null) return Error.NotFound;
             if (await StockWork.IsCodeAsync(scope.Db, counted?.Trim() ?? "", cancel)) return Error.Invalid("quantity_is_code", "Counted") with { Names = [counted!.Trim()] };
             if (Numbers.Parse(counted, scope.Settings.Locale) is not { } amount) return Error.Invalid("number_format", "Counted") with { Names = [scope.Settings.Locale] };
-            if (PackMath.ToBase(amount, 1, pack.EntryScale, pack.Sku.Scale) is { Ok: false } bad) return bad.Error! with { Field = "Counted" };
+            if (PackMath.ToBase(amount, 1, pack.EntryScale, pack.Sku.Scale) is { Ok: false } bad) return Error.Invalid(bad.Error!.Code == "quantity_fraction" ? "line_fraction" : "quantity_range", "Counted");
             if (await Places.ShelfAsync(scope.Db, siteId, placeId, cancel) is not { } location) return Error.NotFound;
             var now = (await Ledger.LockAsync(scope, [(skuId, location)], cancel)).Single();
             if (now.Version != version) return Error.Conflict("stock_moved", "Counted");

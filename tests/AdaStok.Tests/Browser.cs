@@ -45,7 +45,7 @@ public sealed class TestApp(TestDatabase db, params (string Name, string Value)[
     {
         using var key = RSA.Create(2048);
         using var certificate = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=AdaStok tests", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        var path = Path.Combine(AppContext.BaseDirectory, "test-keys.pfx");
+        var path = Path.Combine(AppContext.BaseDirectory, $"test-keys-{Environment.ProcessId}.pfx");
         File.WriteAllBytes(path, certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx, Password));
         return path;
     }

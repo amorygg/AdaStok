@@ -17,7 +17,15 @@ openssl x509 -req -in "$work/mail.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" 
 chmod 644 "$work"/*
 sed -i 's/^Smtp__Host=.*/Smtp__Host=mail/; s/^Smtp__Port=.*/Smtp__Port=1025/; s/^Smtp__User=.*/Smtp__User=x/; s/^Smtp__Password=.*/Smtp__Password=x/; s/^Smtp__From=.*/Smtp__From=adastok@example.test/' secrets/app.env
 export TLS_FOLDER="$work" COMPOSE_FILE="compose.yaml:../tests/server/compose.test.yaml"
-docker compose up -d --build --wait --quiet-pull 2>&1 | tail -20
+docker compose build --quiet
+# The machines of the build service sometimes hold a web port for a moment. Everything else must work the first time.
+for try in 1 2 3; do
+  docker compose up -d --wait --quiet-pull > "$work/up.txt" 2>&1 && break
+  tail -20 "$work/up.txt"
+  grep -q 'address already in use' "$work/up.txt" && [ $try -lt 3 ] || exit 1
+  sudo ss -ltnp '( sport = :80 or sport = :443 )'; sleep 10
+done
+docker compose ps --format '{{.Service}} {{.Status}}'
 
 step "Reachable only the way it should be"
 curl -sk -o /dev/null -w '%{http_code}\n' https://localhost/sign-in | grep -x 200

@@ -17,6 +17,13 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
 {
     public const string Schema = "adastok";
 
+    /// <summary>
+    /// The business this context works for. The row policy in the database already hides every other business. Naming it
+    /// in each query as well is a second safeguard, and it tells the planner how many rows to expect. Without that it
+    /// takes a large business for an average one and chooses plans that are a hundred times slower.
+    /// </summary>
+    public Guid Bound { get; internal set; }
+
     public DbSet<Business> Businesses => Set<Business>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<Site> Sites => Set<Site>();
@@ -142,8 +149,12 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
         ConfigureImports(model);
         ConfigureStock(model);
         ConfigurePurchasing(model);
+        foreach (var row in model.Model.GetEntityTypes().Select(e => e.ClrType).Where(t => t.IsSubclassOf(typeof(TenantRow))).ToList())
+            typeof(TenantDb).GetMethod(nameof(OnlyBound), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.MakeGenericMethod(row).Invoke(this, [model]);
         SnakeCase.NameColumns(model);
     }
+
+    private void OnlyBound<T>(ModelBuilder model) where T : TenantRow => model.Entity<T>().HasQueryFilter(row => row.TenantId == Bound);
 
     private static void ConfigureCatalog(ModelBuilder model)
     {

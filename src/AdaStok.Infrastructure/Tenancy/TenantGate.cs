@@ -187,7 +187,8 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
         await using var db = await contexts.CreateDbContextAsync(cancel);
         await using var transaction = await db.Database.BeginTransactionAsync(cancel);
         await db.Database.ExecuteSqlAsync($"SELECT set_config('adastok.lookup_user', {userId.ToString()}, true)", cancel);
-        var rows = await db.Businesses.AsNoTracking().OrderBy(b => b.DisplayName).ThenBy(b => b.TenantId)
+        // No business is bound here. The row policy alone decides, and it shows only this person's own.
+        var rows = await db.Businesses.IgnoreQueryFilters().AsNoTracking().OrderBy(b => b.DisplayName).ThenBy(b => b.TenantId)
             .Select(b => new { b.TenantId, b.DisplayName }).ToListAsync(cancel);
         return [.. rows.Select(r => (r.TenantId, r.DisplayName))];
     }
@@ -223,8 +224,11 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
             await scope.Db.Locations.AnyAsync(l => l.Active && !l.IsMain && l.Kind == LocationKind.Sellable, cancel), scope.Business.Status == BusinessStatus.Paused);
     }
 
-    private static Task BindAsync(TenantDb db, Guid tenantId, CancellationToken cancel) =>
-        db.Database.ExecuteSqlAsync($"SELECT set_config('adastok.tenant_id', {tenantId.ToString()}, true)", cancel);
+    private static Task BindAsync(TenantDb db, Guid tenantId, CancellationToken cancel)
+    {
+        db.Bound = tenantId;
+        return db.Database.ExecuteSqlAsync($"SELECT set_config('adastok.tenant_id', {tenantId.ToString()}, true)", cancel);
+    }
 
     private async Task<Outcome<T>> RetryAsync<T>(Func<TenantDb, Task<Outcome<T>>> work, CancellationToken cancel, bool snapshot = false)
     {

@@ -203,6 +203,7 @@ public sealed class CountTests(TestDatabase db)
         Expect.Fails(await Correct(shop.Owner, "49", seen.Place.Version, reason: " "), "note_required");
         Expect.Fails(await Correct(shop.Owner, "50", seen.Place.Version), "no_difference");
         Expect.Fails(await Correct(shop.Owner, "001200", seen.Place.Version), "quantity_is_code");
+        Expect.Fails(await Correct(shop.Owner, "49,5", seen.Place.Version), "line_fraction");
         var key = Guid.NewGuid();
         var twice = new[] { await Correct(shop.Owner, "49", seen.Place.Version, key), await Correct(shop.Owner, "49", seen.Place.Version, key) };
         Assert.Equal(twice[0].Result.Value, twice[1].Result.Value);
