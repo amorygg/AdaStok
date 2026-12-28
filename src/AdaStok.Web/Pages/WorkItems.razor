@@ -15,6 +15,7 @@
 
     private static string Path(WorkItem item) => item.Kind switch
     {
+        WorkKind.StockWrong => "stock/check",
         WorkKind.CountIt => $"counts/{item.Id}",
         WorkKind.ReviewCount or WorkKind.Shortage => $"counts/{item.Id}/review",
         WorkKind.HoldDue => $"reservations/{item.Id}",
@@ -28,6 +29,7 @@
 
     private static string Text(WorkItem item) => item.Kind switch
     {
+        WorkKind.StockWrong => L($"Stock and history disagree: {item.Detail}", $"Stok dan riwayat tidak cocok: {item.Detail}"),
         WorkKind.CountIt => L("Finish counting", "Selesaikan hitungan"),
         WorkKind.ReviewCount => L($"Check the count by {item.Detail}", $"Periksa hitungan {item.Detail}"),
         WorkKind.Receive => L($"Finish the delivery from {item.Detail}", $"Selesaikan penerimaan dari {item.Detail}"),

@@ -17,6 +17,15 @@
             <p>@L("Stop issuing them and tell the person who runs the AdaStok server. Do not correct the number by hand.", "Berhenti mengeluarkan barang ini dan beri tahu pengelola server AdaStok. Jangan memperbaiki angkanya secara manual.")</p>
         </div>
     }
+    @if (View.Stopped is { Count: > 0 } stopped)
+    {
+        <p>@L($"These items are stopped since the last recorded check: {string.Join(", ", stopped)}.", $"Barang ini dihentikan sejak pemeriksaan terakhir: {string.Join(", ", stopped)}.")</p>
+    }
+    <form method="post" action="/b/@Shell.TenantId/stock/check">
+        <AntiforgeryToken />
+        <button class="secondary">@(View.Stopped is { Count: > 0 } && View.Differences.Count == 0 ? L("Record this check and let the items move again", "Catat pemeriksaan ini dan izinkan barang bergerak lagi") : L("Check again and record it", "Periksa lagi dan catat"))</button>
+    </form>
+    <p class="hint">@(View.Recorded is { } at ? L($"AdaStok checks this every night. Last recorded: {At(at, Shell.TimeZone)}.", $"AdaStok memeriksa ini setiap malam. Terakhir dicatat: {At(at, Shell.TimeZone)}.") : L("AdaStok checks this every night. No check is recorded yet.", "AdaStok memeriksa ini setiap malam. Belum ada pemeriksaan yang dicatat."))</p>
     <p><a href="/b/@Shell.TenantId/stock">@L("Back to stock", "Kembali ke stok")</a></p>
 </Frame>
 

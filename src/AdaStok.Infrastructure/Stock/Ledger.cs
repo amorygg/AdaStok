@@ -79,6 +79,8 @@ internal static class Ledger
         var totals = real.GroupBy(c => (c.Line.SkuId, c.LocationId)).ToDictionary(g => g.Key, g => (OnHand: g.Sum(c => c.Delta), Reserved: g.Sum(c => c.Reserved)));
         var states = (await LockAsync(scope, totals.Keys, cancel))
             .Select(s => (s.SkuId, OnHand: s.OnHand + totals[(s.SkuId, s.LocationId)].OnHand, Reserved: s.Reserved + totals[(s.SkuId, s.LocationId)].Reserved)).ToList();
+        // Nothing may build on an item whose stock and history disagree. The numbers would stay wrong and hide the cause.
+        if ((await Checkups.DisputedAsync(scope.Db, cancel)).Intersect(totals.Keys.Select(k => k.SkuId)).ToList() is { Count: > 0 } disputed) return Error.Conflict("stock_disputed", names: await CodesAsync(scope, disputed, cancel));
         if (!settlesFreeze && await FrozenAsync(scope, real, cancel) is { } frozen) return frozen;
         if (await ChangedHoldAsync(scope, real, cancel) is { } changed) return changed;
         if (states.Where(s => s.OnHand < 0).Select(s => s.SkuId).ToList() is { Count: > 0 } missing) return Error.Conflict("not_enough", names: await CodesAsync(scope, missing, cancel));

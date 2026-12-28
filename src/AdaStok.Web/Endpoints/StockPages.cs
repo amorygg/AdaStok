@@ -29,6 +29,8 @@ internal static class StockPages
             var visit = await stock.CheckAsync(http.User.Caller(), tenant, cancel);
             return Reply.Show(http, visit, view => Reply.Page<LedgerCheckPage>(new { visit.Shell, View = view }));
         });
+        app.MapPosts().RequireAuthorization().MapPost("/b/{tenant:guid}/stock/check", async (Guid tenant, HttpContext http, Checkups checkups, CancellationToken cancel) =>
+            Reply.Show(http, await checkups.RunAsync(http.User.Caller(), tenant, cancel), _ => Results.LocalRedirect($"/b/{tenant}/stock/check")));
         pages.MapGet("/stock/{item:guid}", (Guid tenant, Guid item, Guid? site, Guid? place, long? before, Guid? pack, string? done, HttpContext http, StockViews stock, CancellationToken cancel) => ItemAsync(tenant, item, site, http, stock, cancel, before, pack, place, done: done));
         pages.MapGet("/documents/{document:guid}", (Guid tenant, Guid document, string? done, HttpContext http, StockViews stock, CancellationToken cancel) => DocumentAsync(tenant, document, http, stock, cancel, done));
     }

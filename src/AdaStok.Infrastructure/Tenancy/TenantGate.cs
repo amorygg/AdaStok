@@ -162,6 +162,13 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
         return await db.Database.SqlQuery<Guid>($"SELECT adastok.businesses_with_expired_holds({clock.GetUtcNow()}) AS \"Value\"").ToListAsync(cancel);
     }
 
+    /// <summary>The IDs of all businesses and nothing else, for work that visits them one after the other.</summary>
+    internal async Task<IReadOnlyList<Guid>> BusinessesAsync(CancellationToken cancel)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancel);
+        return await db.Database.SqlQuery<Guid>($"SELECT adastok.business_ids() AS \"Value\"").ToListAsync(cancel);
+    }
+
     internal async Task<Outcome<T>> CreateBusinessAsync<T>(Guid tenantId, Func<TenantDb, Task<Outcome<T>>> work, CancellationToken cancel) =>
         await RetryAsync(async db =>
         {

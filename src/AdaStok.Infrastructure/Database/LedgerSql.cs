@@ -155,6 +155,20 @@ internal static class LedgerSql
             """);
     }
 
+    /// <summary>
+    /// Work that visits every business needs to know which ones there are. This hands out their IDs and nothing else, and
+    /// each visit is then bound to one of them.
+    /// </summary>
+    public static void AddBusinessList(this MigrationBuilder migration) =>
+        migration.Sql($"""
+            CREATE POLICY open_for_the_clock ON adastok.businesses FOR SELECT TO CURRENT_USER USING (true);
+            CREATE FUNCTION adastok.business_ids() RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = adastok, pg_temp AS $body$
+              SELECT tenant_id FROM adastok.businesses WHERE status <> 'closed' ORDER BY tenant_id;
+            $body$;
+            REVOKE EXECUTE ON FUNCTION adastok.business_ids() FROM PUBLIC;
+            GRANT EXECUTE ON FUNCTION adastok.business_ids() TO {DatabaseSetup.RuntimeRole};
+            """);
+
     /// <summary>A move takes from one place exactly what it adds to another. This finds one that did not.</summary>
     public static void CheckMovesInPairs(this MigrationBuilder migration, string kinds) =>
         migration.Sql($"""

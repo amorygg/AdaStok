@@ -40,6 +40,7 @@ public sealed class TestDatabase : IAsyncLifetime
     public History History => _services.GetRequiredService<History>();
     public Items Items => _services.GetRequiredService<Items>();
     public ReportService Reports => _services.GetRequiredService<ReportService>();
+    public Checkups Checkups => _services.GetRequiredService<Checkups>();
     public Exceptions Exceptions => _services.GetRequiredService<Exceptions>();
     public Fields Fields => _services.GetRequiredService<Fields>();
     public OpeningImports Imports => _services.GetRequiredService<OpeningImports>();

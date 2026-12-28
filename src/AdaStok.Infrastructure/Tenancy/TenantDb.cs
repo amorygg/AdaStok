@@ -53,6 +53,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<SlipClaim> SlipClaims => Set<SlipClaim>();
     public DbSet<CommandReceipt> CommandReceipts => Set<CommandReceipt>();
     public DbSet<LedgerMismatch> LedgerMismatches => Set<LedgerMismatch>();
+    public DbSet<LedgerCheckup> LedgerCheckups => Set<LedgerCheckup>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -476,6 +477,11 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.StartedById }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.TenantId, x.EndedById }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.SkuId, x.LocationId }).IsUnique().HasFilter("ended_at IS NULL").HasDatabaseName("one_open_freeze");
+        });
+        model.Entity<LedgerCheckup>(b =>
+        {
+            Owned(b, "ledger_checkups");
+            b.HasIndex(x => new { x.TenantId, x.CheckedAt });
         });
         model.Entity<LedgerMismatch>(b => { b.ToView("ledger_mismatches"); b.HasNoKey(); });
     }

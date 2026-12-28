@@ -37,7 +37,8 @@ public sealed record DocumentView(Guid Id, DocumentKind Kind, string Number, Doc
     string? Party, DocumentLink? Parent, (Guid Id, string Number)? Order, DocumentLink? CancelledBy, DocumentLink? Cancels, DocumentLink? Replaces, DocumentLink? ReplacedBy, bool MayCancel, bool MayReplace, bool MaySetAside, bool MayReturn, bool MayExchange, (Guid Id, string Number)? Exchange, IReadOnlyList<RelatedDocument> Later, Guid? CountId);
 
 public sealed record LedgerProblem(string Kind, string Item, DocumentLink? Document);
-public sealed record LedgerCheck(int Positions, IReadOnlyList<LedgerProblem> Differences);
+/// <summary>LastNight is the last check that was recorded. Stopped items cannot move until a new one is recorded without them.</summary>
+public sealed record LedgerCheck(int Positions, IReadOnlyList<LedgerProblem> Differences, DateTimeOffset? Recorded = null, IReadOnlyList<string>? Stopped = null);
 
 /// <summary>Reads stock and explains it. Quantities always come with the site they belong to.</summary>
 public sealed class StockViews(TenantGate gate)
@@ -146,7 +147,9 @@ public sealed class StockViews(TenantGate gate)
                 m.Kind, Item = scope.Db.Skus.Where(s => s.Id == m.SkuId).Select(s => s.Code).First(),
                 Document = scope.Db.Documents.Where(d => d.Id == m.DocumentId).Select(d => new DocumentLink(d.Id, d.Kind, d.Number)).FirstOrDefault(),
             }).Take(200).ToListAsync(cancel);
-            return new LedgerCheck(await scope.Db.Balances.CountAsync(cancel), [.. wrong.Select(w => new LedgerProblem(w.Kind, w.Item, w.Document)).Distinct().OrderBy(p => p.Item, StringComparer.Ordinal).ThenBy(p => p.Document?.Number, StringComparer.Ordinal).Take(50)]);
+            var disputed = await Checkups.DisputedAsync(scope.Db, cancel);
+            return new LedgerCheck(await scope.Db.Balances.CountAsync(cancel), [.. wrong.Select(w => new LedgerProblem(w.Kind, w.Item, w.Document)).Distinct().OrderBy(p => p.Item, StringComparer.Ordinal).ThenBy(p => p.Document?.Number, StringComparer.Ordinal).Take(50)],
+                await scope.Db.LedgerCheckups.MaxAsync(c => (DateTimeOffset?)c.CheckedAt, cancel), disputed.Count == 0 ? [] : await Ledger.CodesAsync(scope, disputed, cancel));
         }, cancel);
 
     internal static async Task<IReadOnlyList<DocumentLineView>> LinesAsync(TenantDb db, Guid documentId, IReadOnlySet<Guid> hidden, CancellationToken cancel)

@@ -1530,6 +1530,36 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.LedgerCheckup", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_at");
+
+                    b.PrimitiveCollection<Guid[]>("Disputed")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("disputed");
+
+                    b.Property<int>("Positions")
+                        .HasColumnType("integer")
+                        .HasColumnName("positions");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "CheckedAt");
+
+                    b.ToTable("ledger_checkups", "adastok");
+                });
+
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.LedgerMismatch", b =>
                 {
                     b.Property<Guid?>("DocumentId")
@@ -2949,6 +2979,15 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.Navigation("Location");
 
                     b.Navigation("Sku");
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Stock.LedgerCheckup", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Stock.Location", b =>

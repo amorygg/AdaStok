@@ -29,6 +29,7 @@
 
     private static string Path(ExceptionRow row) => row.Kind switch
     {
+        ExceptionKind.StockWrong => "stock/check",
         ExceptionKind.SalesStopped or ExceptionKind.CountWaiting => $"counts/{row.Id}/review",
         ExceptionKind.CountUnfinished => "counts",
         ExceptionKind.TransferLate => $"transfers/{row.Id}",
@@ -41,6 +42,7 @@
 
     private static string Text(ExceptionRow row) => row.Kind switch
     {
+        ExceptionKind.StockWrong => L($"Stock and history disagree: {row.Detail}. These items cannot move until it is repaired.", $"Stok dan riwayat tidak cocok: {row.Detail}. Barang ini tidak bisa bergerak sampai diperbaiki."),
         ExceptionKind.SalesStopped => L($"Sales of {row.Detail} are stopped by a count", $"Penjualan {row.Detail} dihentikan hitungan"),
         ExceptionKind.CountWaiting => L($"The count by {row.Detail} waits for approval", $"Hitungan {row.Detail} menunggu persetujuan"),
         ExceptionKind.CountUnfinished => L($"{row.Detail} did not finish counting", $"{row.Detail} belum selesai menghitung"),

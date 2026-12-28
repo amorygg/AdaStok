@@ -186,12 +186,14 @@ public sealed class Reservations(TenantGate gate, StockWork work)
     internal Task<Outcome<int>> ReleaseExpiredAsync(Guid tenantId, CancellationToken cancel = default) =>
         gate.AutomaticallyAsync<int>(tenantId, async scope =>
         {
-            var late = await scope.Db.Holds.Where(h => h.Remaining > 0 && h.ExpiresAt <= scope.Now).Select(h => h.DocumentId).Distinct().OrderBy(d => d).Take(200).ToListAsync(cancel);
+            // Goods whose stock is disputed do not move, also not back to the shelf. The others are not kept waiting for them.
+            var disputed = await Checkups.DisputedAsync(scope.Db, cancel);
+            var late = await scope.Db.Holds.Where(h => h.Remaining > 0 && h.ExpiresAt <= scope.Now && !disputed.Contains(h.SkuId)).Select(h => h.DocumentId).Distinct().OrderBy(d => d).Take(200).ToListAsync(cancel);
             foreach (var documentId in late)
             {
                 if (await LockAsync(scope, documentId, cancel) is not { } hold) continue;
                 // Read again under the lock. A hand-over or a new date may have been saved a moment ago.
-                var open = (await LockOpenAsync(scope, documentId, cancel)).Where(h => h.ExpiresAt <= scope.Now).ToList();
+                var open = (await LockOpenAsync(scope, documentId, cancel)).Where(h => h.ExpiresAt <= scope.Now && !disputed.Contains(h.SkuId)).ToList();
                 if (open.Count == 0) continue;
                 var released = await GiveBackAsync(scope, hold, [.. open.Select(h => (h, h.Remaining))], Expired, Guid.NewGuid(), cancel);
                 if (!released.Ok) return released.Error!;

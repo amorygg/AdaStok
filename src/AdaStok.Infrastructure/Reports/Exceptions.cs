@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AdaStok.Infrastructure.Reports;
 
-public enum ExceptionKind { SalesStopped, TransferLate, DeliveryLate, CountWaiting, CountUnfinished, AsideWaiting, ExchangeWaiting, OrderWaiting, ImportOpen, DraftOld }
+public enum ExceptionKind { StockWrong, SalesStopped, TransferLate, DeliveryLate, CountWaiting, CountUnfinished, AsideWaiting, ExchangeWaiting, OrderWaiting, ImportOpen, DraftOld }
 
 /// <summary>Something that did not finish the way it should. Since is the day it started waiting, or was due.</summary>
 public sealed record ExceptionRow(ExceptionKind Kind, Guid Id, string Number, string? SiteCode, string? Detail, DateOnly Since, int Days, bool MayOpen);
@@ -33,6 +33,9 @@ public sealed class Exceptions(TenantGate gate)
             var rows = new List<ExceptionRow>();
             DateOnly Day(DateTimeOffset time) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time, zone).DateTime);
             void Add(ExceptionKind kind, Guid id, string number, string? site, string? detail, DateOnly since, bool mayOpen = true) => rows.Add(new(kind, id, number, site, detail, since, today.DayNumber - since.DayNumber, mayOpen));
+
+            if (await db.LedgerCheckups.AsNoTracking().OrderByDescending(c => c.CheckedAt).FirstOrDefaultAsync(cancel) is { Disputed.Length: > 0 } check)
+                Add(ExceptionKind.StockWrong, check.Id, "", null, string.Join(", ", await Ledger.CodesAsync(scope, check.Disputed, cancel)), Day(check.CheckedAt), scope.Can(Permissions.ReadAudit, null));
 
             foreach (var f in await db.Freezes.AsNoTracking().Where(f => f.EndedAt == null && ids.Contains(f.Location.SiteId)).OrderBy(f => f.StartedAt).Take(100)
                 .Select(f => new { f.CountId, f.Count.Number, f.Location.SiteId, Site = db.Sites.Where(s => s.Id == f.Location.SiteId).Select(s => s.Code).First(), Item = db.Skus.Where(s => s.Id == f.SkuId).Select(s => s.Code).First(), f.StartedAt }).ToListAsync(cancel))

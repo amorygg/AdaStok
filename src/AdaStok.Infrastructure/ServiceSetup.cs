@@ -41,6 +41,7 @@ public static class ServiceSetup
         services.AddSingleton<Reorder>();
         services.AddSingleton<ReportService>();
         services.AddSingleton<Exceptions>();
+        services.AddSingleton<Checkups>();
         return services;
     }
 }
