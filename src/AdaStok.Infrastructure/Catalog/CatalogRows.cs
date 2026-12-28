@@ -1,3 +1,4 @@
+using AdaStok.Core.Catalog;
 using AdaStok.Infrastructure.Tenancy;
 
 namespace AdaStok.Infrastructure.Catalog;
@@ -22,6 +23,8 @@ public sealed class Sku : TenantRow
     public int Scale { get; set; }
     public Dictionary<string, string> Options { get; set; } = [];
     public string OptionKey { get; set; } = "";
+    /// <summary>Values of the fields this business defined, by field key. Nothing is calculated from them.</summary>
+    public Dictionary<string, string> Extras { get; set; } = [];
     public bool Active { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; }
     public Product Product { get; set; } = null!;
@@ -59,4 +62,18 @@ public sealed class ItemCode : TenantRow
     public DateTimeOffset AddedAt { get; set; }
     public DateTimeOffset? EndedAt { get; set; }
     public Pack Pack { get; set; } = null!;
+}
+
+/// <summary>A field a business added for its items. Key and type stay as they were created, because stored values depend on them.</summary>
+public sealed class FieldDefinition : TenantRow
+{
+    public Guid Id { get; set; }
+    public required string Key { get; set; }
+    public string? NameId { get; set; }
+    public string? NameEn { get; set; }
+    public FieldType Type { get; set; }
+    public bool Required { get; set; }
+    public string[] Choices { get; set; } = [];
+    public bool Active { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }

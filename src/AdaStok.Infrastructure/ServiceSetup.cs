@@ -25,6 +25,7 @@ public static class ServiceSetup
         services.AddSingleton<SettingsService>();
         services.AddSingleton<History>();
         services.AddSingleton<Items>();
+        services.AddSingleton<Fields>();
         services.AddSingleton<OpeningImports>();
         services.AddSingleton<StockViews>();
         services.AddSingleton<StockWork>();

@@ -39,7 +39,7 @@ internal static class Catalog
             if (factor.Error is not null) return await NewItemAsync(tenant, http, items, typed, factor.Error, cancel);
             var added = await items.AddAsync(http.User.Caller(), tenant, new(typed.GetValueOrDefault("Name"), typed.GetValueOrDefault("Category"), typed.GetValueOrDefault("Code"),
                 typed.GetValueOrDefault("BaseUnit"), int.TryParse(typed.GetValueOrDefault("Scale"), out var scale) ? scale : 0,
-                Axes.All.ToDictionary(a => a, a => typed.GetValueOrDefault(a) ?? ""), typed.GetValueOrDefault("PackLabel"), factor.Value, typed.GetValueOrDefault("PackCode")), cancel);
+                Axes.All.ToDictionary(a => a, a => typed.GetValueOrDefault(a) ?? ""), typed.GetValueOrDefault("PackLabel"), factor.Value, typed.GetValueOrDefault("PackCode"), typed.Extras()), cancel);
             return Reply.CanCorrect(added.Result.Error) ? await NewItemAsync(tenant, http, items, typed, added.Result.Error, cancel)
                 : Reply.Show(http, added, id => Results.LocalRedirect($"/b/{tenant}/catalog/{id}?done=item_added"));
         });
@@ -66,6 +66,7 @@ internal static class Catalog
             });
 
         Edit("details", "details_saved", e => e.Items.RenameAsync(e.Caller, e.Tenant, e.Sku, e["Name"], e["Category"], e["Code"], e.Cancel));
+        Edit("extras", "extras_saved", e => e.Items.DescribeAsync(e.Caller, e.Tenant, e.Sku, e.Typed.Extras(), e.Cancel));
         Edit("archive", "archived", e => e.Items.SetActiveAsync(e.Caller, e.Tenant, e.Sku, false, e.Cancel));
         Edit("restore", "item_restored", e => e.Items.SetActiveAsync(e.Caller, e.Tenant, e.Sku, true, e.Cancel));
         Edit("variants", "variants_added", e => e.Items.AddVariantsAsync(e.Caller, e.Tenant, e.Sku, e["Code"], Axes.All.ToDictionary(a => a, a => e[a] ?? ""), e.Cancel));
@@ -107,7 +108,7 @@ internal static class Catalog
     private static async Task<IResult> NewItemAsync(Guid tenant, HttpContext http, Items items, Dictionary<string, string> typed, Error? error, CancellationToken cancel)
     {
         var visit = await items.ToAddAsync(http.User.Caller(), tenant, cancel);
-        return Reply.Show(http, visit, _ => Reply.Page<NewItemPage>(new { visit.Shell, Typed = typed, Error = error }, error is null ? 200 : Reply.StatusOf(error)));
+        return Reply.Show(http, visit, view => Reply.Page<NewItemPage>(new { visit.Shell, view.Fields, Typed = typed, Error = error }, error is null ? 200 : Reply.StatusOf(error)));
     }
 
     private static async Task<IResult> ItemAsync(Guid tenant, Guid item, HttpContext http, Items items, CancellationToken cancel, string? scan = null, Guid? pack = null, string? done = null, Error? error = null, ItemDraft? draft = null)

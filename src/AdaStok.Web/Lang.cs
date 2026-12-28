@@ -4,6 +4,7 @@ using AdaStok.Core.Access;
 using AdaStok.Core.Catalog;
 using AdaStok.Core.Imports;
 using AdaStok.Core.Settings;
+using AdaStok.Infrastructure.Catalog;
 using AdaStok.Infrastructure.Stock;
 
 namespace AdaStok.Web;
@@ -147,6 +148,29 @@ public static class Lang
         Axes.Color => L("Color", "Warna"),
         Axes.Material => L("Material", "Bahan"),
         _ => key,
+    };
+
+    public static string FieldName(ExtraField field) => field.Name(Current);
+
+    public static string TypeName(FieldType type) => type switch
+    {
+        FieldType.Choice => L("Choice from a list", "Pilihan dari daftar"),
+        FieldType.Number => L("Number", "Angka"),
+        FieldType.Date => L("Date", "Tanggal"),
+        FieldType.YesNo => L("Yes or no", "Ya atau tidak"),
+        _ => L("Text", "Teks"),
+    };
+
+    public static string YesNo(string value) => value switch { "yes" => L("Yes", "Ya"), "no" => L("No", "Tidak"), _ => value };
+
+    /// <summary>A stored value the way people write it. Empty when nobody filled it in.</summary>
+    public static string ExtraText(ExtraValue extra, string locale) => extra switch
+    {
+        { Value: null } => "",
+        { Field.Type: FieldType.Number } => Numbers.Format(decimal.Parse(extra.Value, CultureInfo.InvariantCulture), locale),
+        { Field.Type: FieldType.Date } => Day(DateOnly.ParseExact(extra.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture)),
+        { Field.Type: FieldType.YesNo } => YesNo(extra.Value),
+        _ => extra.Value,
     };
 
     public static string Day(DateOnly day) => day.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
@@ -294,6 +318,11 @@ public static class Lang
         "import.taken_over" => L("Took over an import", "Mengambil alih impor"),
         "item.added" => L("Added an item", "Menambah barang"),
         "item.renamed" => L("Changed item details", "Mengubah data barang"),
+        "item.described" => L("Changed extra details", "Mengubah isian tambahan"),
+        "field.added" => L("Added an extra field", "Menambah data tambahan"),
+        "field.changed" => L("Changed an extra field", "Mengubah data tambahan"),
+        "field.hidden" => L("Hid an extra field", "Menyembunyikan data tambahan"),
+        "field.shown" => L("Showed an extra field again", "Menampilkan lagi data tambahan"),
         "item.archived" => L("Archived an item", "Mengarsipkan barang"),
         "item.restored" => L("Restored an item", "Mengaktifkan kembali barang"),
         "pack.added" => L("Added a pack", "Menambah kemasan"),
@@ -330,6 +359,9 @@ public static class Lang
         "promised" => $"{L("Promised", "Dijanjikan")}: {value}",
         "amount" => $"{L("Units", "Satuan")}: {value}",
         "until" => $"{L("Day", "Hari")}: {string.Join(L(" to ", " menjadi "), value.Split(" > ").Select(d => Day(DateOnly.ParseExact(d, "yyyy-MM-dd"))))}",
+        "required" => value == "on" ? L("Must be filled in", "Wajib diisi") : L("Optional", "Opsional"),
+        _ when key.StartsWith(ExtraFields.Prefix) && value.Split('\n') is [var was, var now] =>
+            $"{key[ExtraFields.Prefix.Length..]}: {(was.Length == 0 ? "" : $"{YesNo(was)} {L("to", "menjadi")} ")}{(now.Length == 0 ? L("empty", "kosong") : YesNo(now))}",
         _ when value.Split(" > ") is [var before, var after] => $"{Setting(key)}: {SettingValue(before)} {L("to", "menjadi")} {SettingValue(after)}",
         _ => $"{key}: {value}",
     };
@@ -362,6 +394,18 @@ public static class Lang
         "permission_needed" => L("Your role does not include this page.", "Peran Anda tidak mencakup halaman ini."),
         "module_off" => L($"This business does not use this feature: {Module(error.Field!)}. An owner can turn it on in settings.", $"Usaha ini tidak memakai fitur ini: {Module(error.Field!)}. Pemilik bisa mengaktifkannya di pengaturan."),
         "item_name_required" => L("Enter the item name, up to 200 characters.", "Isi nama barang, paling banyak 200 karakter."),
+        "extra_name" => L("Enter a name of up to 60 characters in at least one language.", "Isi nama, paling banyak 60 karakter, paling sedikit dalam satu bahasa."),
+        "extra_name_taken" => L("Another extra field already has this name.", "Data tambahan lain sudah memakai nama ini."),
+        "extra_choices" => L("Enter 2 to 50 choices separated by commas, each up to 60 characters.", "Isi 2 sampai 50 pilihan, dipisahkan koma, masing-masing paling banyak 60 karakter."),
+        "extra_choice_used" => L($"Items still use: {Names(error)}. Give those items another choice first.", $"Masih dipakai barang: {Names(error)}. Ganti dulu pilihan di barang itu."),
+        "extra_full" => L("A business can have up to 20 extra fields, hidden ones included.", "Satu usaha bisa punya paling banyak 20 data tambahan, termasuk yang disembunyikan."),
+        "extra_required" => L($"Fill in {Extra(error)}.", $"Isi {Extra(error)}."),
+        "extra_choice" => L($"Choose one of the listed options for {Extra(error)}.", $"Pilih salah satu pilihan untuk {Extra(error)}."),
+        "extra_number" => L($"Enter a smaller number with up to six decimals for {Extra(error)}.", $"Isi angka yang lebih kecil, paling banyak enam desimal, untuk {Extra(error)}."),
+        "extra_date" => L($"Choose a full date for {Extra(error)}.", $"Pilih tanggal lengkap untuk {Extra(error)}."),
+        "extra_long" => L($"Keep {Extra(error)} under 200 characters.", $"{Extra(error)} paling banyak 200 karakter."),
+        "extra_first" => L($"Fill in {Extra(error)} under Edit extra details first.", $"Isi {Extra(error)} di Ubah isian tambahan dulu."),
+        "extra_nothing" => L("Fill in at least one row.", "Isi paling sedikit satu baris."),
         "unit_required" => L("Choose the unit you count this item in.", "Pilih satuan untuk menghitung barang ini."),
         "scale_range" => L("Pieces are counted whole. Choose fewer decimals for this unit.", "Buah dihitung utuh. Pilih lebih sedikit desimal untuk satuan ini."),
         "sku_format" => L("Use letters A to Z, digits, spaces and . _ / + - for the item code, up to 60 characters.", "Gunakan huruf A sampai Z, angka, spasi, dan . _ / + - untuk kode barang, paling banyak 60 karakter."),
@@ -511,6 +555,9 @@ public static class Lang
         "link_expired" => L("This link has expired or was already used. Ask for a new one.", "Tautan ini sudah kedaluwarsa atau terpakai. Minta tautan baru."),
         _ => L("Something went wrong. Nothing was changed. Try again.", "Terjadi kesalahan. Tidak ada yang berubah. Coba lagi."),
     };
+
+    /// <summary>An extra field is named in both languages, Indonesian first.</summary>
+    private static string Extra(Error error) => error.Names![Current == "id" ? 0 : 1];
 
     private static string Names(Error error) => string.Join(", ", error.Names ?? []);
 }

@@ -1,0 +1,81 @@
+<Frame Shell="Shell" Title="@L("Extra fields", "Data tambahan")">
+    <Done Code="@Done" />
+    <Problem Error="Error" LinkToField="false" />
+    <p>@L("Add what your business wants to know about an item, such as a shelf note or a delivery route. Everyone who can look up stock can read it, so leave out costs and private details.", "Tambahkan hal yang perlu diketahui usaha Anda tentang barang, misalnya catatan rak atau rute kirim. Semua orang yang bisa melihat stok bisa membacanya, jadi jangan isi harga beli atau data pribadi.")</p>
+    <ul class="rows">
+        @foreach (var row in View.Fields)
+        {
+            <li>
+                <div class="grow">
+                    <strong>@FieldName(row.Field)</strong>
+                    @if (!row.Active) { <span class="state">@L("Hidden", "Disembunyikan")</span> }
+                    <p class="hint">@TypeName(row.Field.Type)@(row.Field.Choices.Count > 0 ? $": {string.Join(", ", row.Field.Choices)}" : "") · @(row.Field.Required ? L("must be filled in", "wajib diisi") : L("optional", "opsional"))</p>
+                    @if (row.Missing > 0)
+                    {
+                        <p><a class="link" href="/b/@Shell.TenantId/fields/@row.Id/fill">@L($"Fill it in for {row.Missing} {(row.Missing == 1 ? "item" : "items")}", $"Isi untuk {row.Missing} barang")<span class="unseen">: @FieldName(row.Field)</span></a></p>
+                    }
+                </div>
+                @if (row.Active)
+                {
+                    <details open="@(At == row.Id)">
+                        <summary>@L("Change", "Ubah")<span class="unseen"> @FieldName(row.Field)</span></summary>
+                        @Form(row)
+                        <form method="post" action="/b/@Shell.TenantId/fields/@row.Id/hide">
+                            <AntiforgeryToken />
+                            <button class="secondary">@L("Hide this field. Its values are kept.", "Sembunyikan. Isinya tetap disimpan.")</button>
+                        </form>
+                    </details>
+                }
+                else
+                {
+                    <form method="post" action="/b/@Shell.TenantId/fields/@row.Id/show">
+                        <AntiforgeryToken />
+                        <button class="secondary">@L("Show again", "Tampilkan lagi")<span class="unseen"> @FieldName(row.Field)</span></button>
+                    </form>
+                }
+            </li>
+        }
+    </ul>
+    @if (View.Fields.Count < ExtraFields.MostFields)
+    {
+        <h2>@L("Add a field", "Tambah data")</h2>
+        @Form(null)
+    }
+</Frame>
+
+@code {
+    private static readonly string[] Types = [.. Enum.GetNames<FieldType>()];
+
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public FieldList View { get; set; } = null!;
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    /// <summary>The field whose form was refused. Empty for the form that adds one.</summary>
+    [Parameter] public Guid? At { get; set; }
+    [Parameter] public FieldForm? Typed { get; set; }
+
+    private RenderFragment Form(FieldView? row)
+    {
+        var again = Error is not null && Typed is not null && At == row?.Id;
+        var form = again ? Typed! : new(row?.Field.NameId, row?.Field.NameEn, row?.Field.Type ?? FieldType.Text, row?.Field.Required ?? false, row is null ? null : string.Join(", ", row.Field.Choices));
+        var problem = again ? Error : null;
+        return @<form method="post" action="/b/@Shell.TenantId/fields">
+            <AntiforgeryToken />
+            <input type="hidden" name="Id" value="@row?.Id" />
+            <div class="pair">
+                <Field Name="NameId" Id="@($"name-id-{row?.Id}")" Label="@L("Name in Indonesian", "Nama dalam bahasa Indonesia")" Hint="@L("One name is enough.", "Satu nama sudah cukup.")" Value="@form.NameId" Error="problem" maxlength="60" lang="id" />
+                <Field Name="NameEn" Id="@($"name-en-{row?.Id}")" Label="@L("Name in English", "Nama dalam bahasa Inggris")" Hint="@L("Shown to people who read English.", "Untuk orang yang memakai bahasa Inggris.")" Value="@form.NameEn" Error="problem" maxlength="60" lang="en" />
+            </div>
+            @if (row is null)
+            {
+                <Choice Name="Type" Label="@L("What is filled in (cannot be changed later)", "Jenis isian (tidak bisa diubah nanti)")" Options="Types" Value="@form.Type.ToString()" Show="t => TypeName(Enum.Parse<FieldType>(t))" />
+            }
+            @if (row is null || row.Field.Type == FieldType.Choice)
+            {
+                <Field Name="Choices" Id="@($"choices-{row?.Id}")" Label="@(row is null ? L("Choices, only for a list", "Pilihan, hanya untuk daftar") : L("Choices", "Pilihan"))" Hint="@L("Separate them with commas, for example North, South.", "Pisahkan dengan koma, misalnya Utara, Selatan.")" Value="@form.Choices" Error="problem" autocomplete="off" />
+            }
+            <label class="choice"><input type="checkbox" name="Required" value="on" checked="@form.Required" /><span>@L("Must be filled in. Items you already have stay as they are and are listed here until they have it.", "Wajib diisi. Barang yang sudah ada tidak berubah dan tercantum di sini sampai diisi.")</span></label>
+            <button class="@(row is null ? "primary" : "secondary")">@(row is null ? L("Add field", "Tambah data") : L("Save", "Simpan"))</button>
+        </form>;
+    }
+}

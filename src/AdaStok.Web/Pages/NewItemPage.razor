@@ -35,6 +35,16 @@
                 }
             </fieldset>
         }
+        @if (Fields.Count > 0)
+        {
+            <fieldset>
+                <legend>@L("Extra details", "Isian tambahan")</legend>
+                @foreach (var field in Fields)
+                {
+                    <ExtraInput Field="field" Name="@(ExtraFields.Prefix + field.Key)" Value="@V(ExtraFields.Prefix + field.Key)" AsTyped="true" Error="Error" Locale="@Shell.Locale" />
+                }
+            </fieldset>
+        }
         <button class="primary">@L("Add item", "Tambah barang")</button>
     </form>
 </Frame>
@@ -45,6 +55,7 @@
     [Parameter] public Shell Shell { get; set; } = null!;
     [Parameter] public IReadOnlyDictionary<string, string> Typed { get; set; } = new Dictionary<string, string>();
     [Parameter] public Error? Error { get; set; }
+    [Parameter] public IReadOnlyList<ExtraField> Fields { get; set; } = [];
 
     private string? V(string name) => Typed.GetValueOrDefault(name);
     private static decimal Step(string decimals) => decimals switch { "1" => 0.1m, "2" => 0.01m, _ => 0.001m };

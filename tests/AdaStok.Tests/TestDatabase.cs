@@ -38,6 +38,7 @@ public sealed class TestDatabase : IAsyncLifetime
     public SettingsService Settings => _services.GetRequiredService<SettingsService>();
     public History History => _services.GetRequiredService<History>();
     public Items Items => _services.GetRequiredService<Items>();
+    public Fields Fields => _services.GetRequiredService<Fields>();
     public OpeningImports Imports => _services.GetRequiredService<OpeningImports>();
     public StockViews Stock => _services.GetRequiredService<StockViews>();
     public StockWork Work => _services.GetRequiredService<StockWork>();

@@ -126,6 +126,7 @@ app.MapGet("/health", async (IdentityDb db, CancellationToken cancel) => await d
 app.MapAccounts();
 app.MapBusinesses();
 app.MapCatalog();
+app.MapFields();
 app.MapImports();
 app.MapStock();
 app.MapWork();

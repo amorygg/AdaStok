@@ -23,6 +23,70 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("AdaStok.Infrastructure.Catalog.FieldDefinition", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
+                    b.PrimitiveCollection<string[]>("Choices")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("choices");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name_en");
+
+                    b.Property<string>("NameId")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name_id");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("boolean")
+                        .HasColumnName("required");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("type");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("field_definitions", "adastok", t =>
+                        {
+                            t.HasCheckConstraint("choices_for_choice", "(type = 'choice') = (cardinality(choices) > 0)");
+
+                            t.HasCheckConstraint("has_a_name", "coalesce(name_id, name_en) <> ''");
+
+                            t.HasCheckConstraint("key_format", "key ~ '^[a-z0-9_]{1,40}$'");
+                        });
+                });
+
             modelBuilder.Entity("AdaStok.Infrastructure.Catalog.ItemCode", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -231,6 +295,11 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Extras")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("extras");
+
                     b.Property<string>("OptionKey")
                         .IsRequired()
                         .HasMaxLength(400)
@@ -264,6 +333,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                     b.ToTable("skus", "adastok", t =>
                         {
                             t.HasCheckConstraint("code_clean", "code = btrim(code) AND code <> '' AND code_key = upper(code)");
+
+                            t.HasCheckConstraint("extras_are_named", "jsonb_typeof(extras) = 'object'");
 
                             t.HasCheckConstraint("scale_range", "scale BETWEEN 0 AND 6");
                         });
@@ -2231,6 +2302,15 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
                         {
                             t.HasCheckConstraint("code_format", "code ~ '^[A-Z0-9-]{1,12}$'");
                         });
+                });
+
+            modelBuilder.Entity("AdaStok.Infrastructure.Catalog.FieldDefinition", b =>
+                {
+                    b.HasOne("AdaStok.Infrastructure.Tenancy.Business", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AdaStok.Infrastructure.Catalog.ItemCode", b =>

@@ -5,6 +5,7 @@
         @if (View.Stock is { } here && WorkText.Shelf(here, View.Item.BaseUnit, Shell.Locale) is { } shelf) { <p>@shelf.</p> }
         <p>@View.Item.Code, @View.Site.Name@(Boxes() is { } boxes ? $". {L("That is", "Itu sama dengan")} {boxes}." : ".")</p>
     </section>
+    <Extras Values="View.Extras" Locale="@Shell.Locale" />
     @foreach (var shortage in View.Shortages)
     {
         <div class="problem" role="status">

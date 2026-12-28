@@ -1,0 +1,37 @@
+@* One extra value to fill in. The kind of input follows the type the business chose for the field. *@
+@if (Field.Type is FieldType.Choice or FieldType.YesNo)
+{
+    <div class="field">
+        <label for="@Name" class="@(Hidden ? "unseen" : null)">@Label</label>
+        <select id="@Name" name="@Name" required="@Required" aria-invalid="@(Wrong ? "true" : null)" aria-describedby="@(Wrong ? $"{Name}-error" : null)">
+            <option value="">@L("Not filled in", "Belum diisi")</option>
+            @foreach (var choice in Field.Type == FieldType.YesNo ? ["yes", "no"] : Field.Choices)
+            {
+                <option value="@choice" selected="@(choice == Value)">@(Field.Type == FieldType.YesNo ? YesNo(choice) : choice)</option>
+            }
+        </select>
+        @if (Wrong) { <p class="wrong" id="@(Name)-error">@Message(Error!)</p> }
+    </div>
+}
+else
+{
+    <Field Name="@Name" Label="@Label" HideLabel="Hidden" Type="@(Field.Type == FieldType.Date ? "date" : "text")" Value="@Shown" Error="Error" maxlength="@(Field.Type == FieldType.Text ? ExtraFields.TextLimit : null)" inputmode="@(Field.Type == FieldType.Number ? "decimal" : null)" autocomplete="off" required="@Required" />
+}
+
+@code {
+    [Parameter, EditorRequired] public ExtraField Field { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>Said instead of the field's name, when the page asks for the same field many times.</summary>
+    [Parameter] public string? For { get; set; }
+    [Parameter] public string? Value { get; set; }
+    /// <summary>True when Value is what a person typed, and false when it is what was stored.</summary>
+    [Parameter] public bool AsTyped { get; set; }
+    [Parameter] public Error? Error { get; set; }
+    [Parameter, EditorRequired] public string Locale { get; set; } = "";
+
+    private bool Hidden => For is not null;
+    private bool Required => Field.Required && !Hidden;
+    private bool Wrong => Error?.Field == Name;
+    private string Label => For ?? (Field.Required ? FieldName(Field) : $"{FieldName(Field)} {L("(optional)", "(opsional)")}");
+    private string? Shown => Value is null || AsTyped || Field.Type != FieldType.Number ? Value : ExtraText(new(Field, Value), Locale);
+}

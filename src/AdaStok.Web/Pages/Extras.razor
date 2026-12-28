@@ -1,0 +1,18 @@
+@* Extra values of an item as people read them. Empty ones are named only to someone who can fill them in. *@
+@if (Shown.Any())
+{
+    <dl class="facts">
+        @foreach (var value in Shown)
+        {
+            <div><dt>@FieldName(value.Field)</dt><dd>@(value.Value is null ? L("Not filled in", "Belum diisi") : ExtraText(value, Locale))</dd></div>
+        }
+    </dl>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ExtraValue> Values { get; set; } = [];
+    [Parameter, EditorRequired] public string Locale { get; set; } = "";
+    [Parameter] public bool ShowEmpty { get; set; }
+
+    private IEnumerable<ExtraValue> Shown => Values.Where(v => ShowEmpty || v.Value is not null);
+}

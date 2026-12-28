@@ -29,6 +29,7 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
     public DbSet<Sku> Skus => Set<Sku>();
     public DbSet<Pack> Packs => Set<Pack>();
     public DbSet<ItemCode> ItemCodes => Set<ItemCode>();
+    public DbSet<FieldDefinition> FieldDefinitions => Set<FieldDefinition>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ImportRow> ImportRows => Set<ImportRow>();
     public DbSet<OpeningPosition> OpeningPositions => Set<OpeningPosition>();
@@ -158,7 +159,9 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             {
                 t.HasCheckConstraint("code_clean", "code = btrim(code) AND code <> '' AND code_key = upper(code)");
                 t.HasCheckConstraint("scale_range", "scale BETWEEN 0 AND 6");
+                t.HasCheckConstraint("extras_are_named", "jsonb_typeof(extras) = 'object'");
             });
+            Json(b.Property(x => x.Extras));
             b.Property(x => x.Code).HasMaxLength(60);
             b.Property(x => x.CodeKey).HasMaxLength(60);
             b.Property(x => x.BaseUnit).HasMaxLength(20);
@@ -167,6 +170,21 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne(x => x.Product).WithMany().HasForeignKey(x => new { x.TenantId, x.ProductId }).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.TenantId, x.CodeKey }).IsUnique().HasDatabaseName("one_sku_code");
             b.HasIndex(x => new { x.TenantId, x.ProductId, x.OptionKey }).IsUnique().HasFilter("active").HasDatabaseName("one_active_variant");
+        });
+        model.Entity<FieldDefinition>(b =>
+        {
+            Owned(b, "field_definitions");
+            Named(b.Property(x => x.Type));
+            b.ToTable(t =>
+            {
+                t.HasCheckConstraint("key_format", "key ~ '^[a-z0-9_]{1,40}$'");
+                t.HasCheckConstraint("has_a_name", "coalesce(name_id, name_en) <> ''");
+                t.HasCheckConstraint("choices_for_choice", "(type = 'choice') = (cardinality(choices) > 0)");
+            });
+            b.Property(x => x.Key).HasMaxLength(40);
+            b.Property(x => x.NameId).HasMaxLength(60);
+            b.Property(x => x.NameEn).HasMaxLength(60);
+            b.HasIndex(x => new { x.TenantId, x.Key }).IsUnique();
         });
         model.Entity<Pack>(b =>
         {

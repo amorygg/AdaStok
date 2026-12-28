@@ -525,6 +525,68 @@ public sealed class CatalogPageTests(TestDatabase db)
     }
 
     [Fact]
+    public async Task An_owner_adds_a_route_field_fills_the_list_and_staff_read_it_at_the_shelf()
+    {
+        var (ani, business) = await app.OwnerAsync("Ani", "Toko Contoh");
+        string Facts() => string.Join(" | ", ani.Page.QuerySelectorAll(".facts > div").Select(f => string.Join(": ", f.Children.Select(c => c.TextContent.Trim()))));
+        async Task AddItemAsync(string code, params (string, string)[] more)
+        {
+            await ani.GoAsync(business + "/catalog/new");
+            await ani.SubmitAsync(business + "/catalog/new", [("Name", "Barang " + code), ("Code", code), .. more]);
+        }
+        await AddItemAsync("AA-01");
+        await AddItemAsync("AA-02");
+        await ani.GoAsync(business + "/more");
+        await ani.ClickAsync("Extra fields");
+
+        await ani.SubmitAsync(business + "/fields", ("NameId", "Rute kirim"), ("Type", "Choice"), ("Choices", "Utara"));
+        Assert.Contains("Enter 2 to 50 choices", ani.Text);
+        await ani.SubmitAsync(business + "/fields", ("NameEn", "Route group"), ("Choices", "Utara, Selatan"), ("Required", "on"));
+        Assert.Contains("Field saved.", ani.Text);
+        Assert.Contains("Choice from a list: Utara, Selatan · must be filled in", ani.Text);
+        Assert.Contains("Fill it in for 2 items: Route group", ani.Text);
+        await ani.GoAsync(business + "/fields");
+        // The first form on the page changes the field above, so this one says that it adds.
+        await ani.SubmitAsync(business + "/fields", ("Id", ""), ("NameId", "Berat dus"), ("NameEn", "Box weight"), ("Type", "Number"), ("Choices", ""), ("Required", ""));
+
+        // A new item asks for both, and a refusal keeps what was typed.
+        await AddItemAsync("AA-03", ("x-berat_dus", "2.5"), ("x-rute_kirim", "Utara"));
+        Assert.Contains("uses a comma for decimals", ani.Text);
+        Assert.Equal("2.5", ani.Page.QuerySelector("#x-berat_dus")!.GetAttribute("value"));
+        await ani.SubmitAsync(business + "/catalog/new", ("x-berat_dus", "2,5"), ("x-rute_kirim", ""));
+        Assert.Contains("Fill in Route group.", ani.Text);
+        await ani.SubmitAsync(business + "/catalog/new", ("x-rute_kirim", "Utara"));
+        Assert.Equal("Route group: Utara | Box weight: 2,5", Facts());
+        var item = ani.Path.Split('?')[0];
+
+        await ani.SubmitAsync(item + "/extras", ("x-rute_kirim", "Selatan"));
+        Assert.Contains("Extra details saved.", ani.Text);
+        Assert.Equal("Route group: Selatan | Box weight: 2,5", Facts());
+
+        await ani.GoAsync(business + "/fields");
+        await ani.GoAsync(ani.Page.QuerySelectorAll("a").First(a => a.TextContent.Contains("Route group")).GetAttribute("href")!);
+        Assert.Contains("2 items do not have this yet.", ani.Text);
+        var rows = ani.Page.QuerySelectorAll("select[name^='v-']").Select(s => s.GetAttribute("name")!).ToList();
+        await ani.SubmitAsync(ani.Path, (rows[0], "Utara"));
+        Assert.Contains("1 item does not have this yet.", ani.Text);
+        Assert.Contains("AA-02", ani.Text);
+
+        await ani.GoAsync(business + "/history");
+        Assert.Contains("Changed extra details: AA-03 Barang AA-03", ani.Text);
+        Assert.Contains("Rute kirim: Utara to Selatan", ani.Text);
+        Assert.Contains("Added an extra field: Rute kirim", ani.Text);
+
+        await ani.GoAsync(business + "/stock?find=selatan");
+        await ani.ClickAsync("Barang AA-03");
+        Assert.Equal("Route group: Selatan | Box weight: 2,5", Facts());
+        await ani.GoAsync(business + "/fields");
+        await ani.SubmitAsync(ani.Page.QuerySelectorAll("form").Select(f => f.GetAttribute("action")!).First(a => a.EndsWith("/hide")));
+        Assert.Contains("Field hidden. Its values are kept.", ani.Text);
+        await ani.GoAsync(item);
+        Assert.DoesNotContain("Selatan", ani.Text);
+    }
+
+    [Fact]
     public async Task Staff_can_look_up_but_see_no_edit_controls()
     {
         var (ani, business) = await app.OwnerAsync("Ani", "Toko Staf");

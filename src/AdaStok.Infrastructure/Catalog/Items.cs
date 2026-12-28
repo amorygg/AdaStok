@@ -9,12 +9,13 @@ using Microsoft.EntityFrameworkCore;
 namespace AdaStok.Infrastructure.Catalog;
 
 public sealed record NewItem(string? Name, string? Category, string? Code, string? BaseUnit, int Scale,
-    IReadOnlyDictionary<string, string>? Variants = null, string? PackLabel = null, decimal? PackFactor = null, string? PackCode = null);
+    IReadOnlyDictionary<string, string>? Variants = null, string? PackLabel = null, decimal? PackFactor = null, string? PackCode = null, IReadOnlyDictionary<string, string>? Extras = null);
 
 public sealed record ItemRow(Guid Id, string Code, string Name, string? Category, IReadOnlyDictionary<string, string> Options, string BaseUnit, bool Active);
+public sealed record NewItemForm(IReadOnlyList<ExtraField> Fields);
 public sealed record CodeView(Guid Id, string Code, CodeOrigin Origin, bool Shared);
 public sealed record PackView(Guid Id, string Label, bool IsBase, decimal Factor, int EntryScale, DateTimeOffset CreatedAt, DateTimeOffset? RetiredAt, Guid? ReplacesId, IReadOnlyList<CodeView> Codes);
-public sealed record ItemView(ItemRow Item, Guid ProductId, IReadOnlyList<string> Axes, int Scale, IReadOnlyList<PackView> Packs, IReadOnlyList<ItemRow> Siblings);
+public sealed record ItemView(ItemRow Item, Guid ProductId, IReadOnlyList<string> Axes, int Scale, IReadOnlyList<PackView> Packs, IReadOnlyList<ItemRow> Siblings, IReadOnlyList<ExtraValue> Extras);
 
 /// <summary>One thing a scanned code can mean.</summary>
 public sealed record Match(ItemRow Item, PackView Pack);
@@ -60,7 +61,7 @@ public sealed partial class Items(TenantGate gate)
             var sku = await db.Skus.AsNoTracking().Include(s => s.Product).SingleOrDefaultAsync(s => s.Id == skuId, cancel);
             if (sku is null) return Error.NotFound;
             var siblings = await RowsAsync(db.Skus.Where(s => s.ProductId == sku.ProductId && s.Id != skuId).OrderByDescending(s => s.Active).ThenBy(s => s.CodeKey).Take(VariantLimit), cancel);
-            return new ItemView(ToRow(sku), sku.ProductId, sku.Product.Axes, sku.Scale, (await PacksAsync(db, [skuId], cancel))[skuId], siblings);
+            return new ItemView(ToRow(sku), sku.ProductId, sku.Product.Axes, sku.Scale, (await PacksAsync(db, [skuId], cancel))[skuId], siblings, Fields.Values(await Fields.ActiveAsync(db, cancel), sku.Extras));
         }, cancel);
 
     /// <summary>What to print for one pack. Code is empty until an owner makes one, because staff cannot issue codes.</summary>
@@ -72,9 +73,9 @@ public sealed partial class Items(TenantGate gate)
             return new LabelView(item, pack, pack.Codes.FirstOrDefault(c => c.Origin == CodeOrigin.Internal)?.Code);
         }, cancel);
 
-    /// <summary>Checks that the person may edit the catalog, before a form is shown or its numbers are read.</summary>
-    public Task<Visit<bool>> ToAddAsync(Caller caller, Guid tenantId, CancellationToken cancel = default) =>
-        gate.RunAsync<bool>(caller, tenantId, ToEdit, _ => Task.FromResult<Outcome<bool>>(true), cancel);
+    /// <summary>Checks that the person may edit the catalog, before a form is shown or its numbers are read. Returns the extra fields to ask for.</summary>
+    public Task<Visit<NewItemForm>> ToAddAsync(Caller caller, Guid tenantId, CancellationToken cancel = default) =>
+        gate.RunAsync<NewItemForm>(caller, tenantId, ToEdit, async scope => new NewItemForm(await Fields.ActiveAsync(scope.Db, cancel)), cancel);
 
     /// <summary>Adds a product with one SKU, or with every combination of the given sizes, colors or materials.</summary>
     public Task<Visit<Guid>> AddAsync(Caller caller, Guid tenantId, NewItem form, CancellationToken cancel = default) =>
@@ -93,6 +94,9 @@ public sealed partial class Items(TenantGate gate)
             if (axes.Aggregate(1L, (n, a) => n * a.Values.Count) > VariantLimit) return Error.Invalid("too_many_variants", axes[0].Axis);
             if (axes.SelectMany(a => a.Values).Any(v => v.Length > 60)) return Error.Invalid("option_long", axes[0].Axis);
 
+            var extras = ExtraFields.ReadAll(await Fields.ToWriteAsync(scope.Db, tenantId, cancel), form.Extras ?? new Dictionary<string, string>(), new Dictionary<string, string>(), scope.Settings.Locale);
+            if (!extras.Ok) return extras.Error!;
+
             var product = new Product { TenantId = tenantId, Id = Guid.CreateVersion7(), Name = name, Category = category.Length > 0 ? category : null, Axes = [.. axes.Select(a => a.Axis)], CreatedAt = scope.Now };
             scope.Db.Products.Add(product);
             var rows = Variants.Combine(axes).Select(o => (Options: o, Code: axes.Count == 0 ? (form.Code ?? "").Trim() : Variants.Code(form.Code ?? "", o.Values))).ToList();
@@ -100,7 +104,7 @@ public sealed partial class Items(TenantGate gate)
             Guid? first = null;
             foreach (var (options, code) in rows)
             {
-                var sku = AddSku(scope, product, code, unit.Key, form.Scale, options);
+                var sku = AddSku(scope, product, code, unit.Key, form.Scale, options, extras.Value);
                 first ??= sku.Id;
                 if (Variants.Clean(form.PackLabel).Length == 0 && form.PackFactor is null) continue;
                 // A printed code belongs to one variant, so it is only read for a product without variants.
@@ -128,7 +132,9 @@ public sealed partial class Items(TenantGate gate)
             var rows = Variants.Combine(axes).Where(o => !existing.Contains(Variants.Key(o))).Select(o => (Options: o, Code: Variants.Code(prefix ?? "", o.Values))).ToList();
             if (rows.Count == 0) return Error.Conflict("variants_exist");
             if (await CheckCodesAsync(scope.Db, [.. rows.Select(v => v.Code)], cancel) is { } wrong) return wrong;
-            foreach (var (options, code) in rows) AddSku(scope, product, code, model.BaseUnit, model.Scale, options);
+            // New sizes start with the extra values of the one they were added from, so those have to be complete.
+            if (ExtraFields.Unfinished(await Fields.ToWriteAsync(scope.Db, tenantId, cancel), model.Extras) is { } open) return ExtraFields.Wrong(open, "extra_first") with { Field = null };
+            foreach (var (options, code) in rows) AddSku(scope, product, code, model.BaseUnit, model.Scale, options, model.Extras);
             return rows.Count;
         }, cancel);
 
@@ -148,11 +154,34 @@ public sealed partial class Items(TenantGate gate)
             return true;
         }, cancel);
 
+    /// <summary>Saves the extra values of one item. A size or color can have values of its own.</summary>
+    public Task<Visit<bool>> DescribeAsync(Caller caller, Guid tenantId, Guid skuId, IReadOnlyDictionary<string, string> typed, CancellationToken cancel = default) =>
+        EditAsync<bool>(caller, tenantId, skuId, async (scope, sku) =>
+        {
+            var fields = await Fields.ToWriteAsync(scope.Db, tenantId, cancel);
+            var read = ExtraFields.ReadAll(fields, typed, sku.Extras, scope.Settings.Locale);
+            if (!read.Ok) return read.Error!;
+            await scope.Db.Entry(sku).Reference(s => s.Product).LoadAsync(cancel);
+            Describe(scope, sku, read.Value, fields);
+            return true;
+        }, cancel);
+
+    internal static void Describe(TenantScope scope, Sku sku, Dictionary<string, string> next, IReadOnlyList<ExtraField> fields)
+    {
+        // A line break cannot occur inside a value, so it separates before from after.
+        var changes = fields.Select(f => (Field: f, Before: sku.Extras.GetValueOrDefault(f.Key), After: next.GetValueOrDefault(f.Key))).Where(c => c.Before != c.After)
+            .Select(c => ($"{ExtraFields.Prefix}{c.Field.Name("id")}", $"{c.Before}\n{c.After}")).ToArray();
+        if (changes.Length == 0) return;
+        sku.Extras = next;
+        scope.Audit("item.described", $"{sku.Code} {sku.Product.Name}", changes);
+    }
+
     public Task<Visit<bool>> SetActiveAsync(Caller caller, Guid tenantId, Guid skuId, bool active, CancellationToken cancel = default) =>
         EditAsync<bool>(caller, tenantId, skuId, async (scope, sku) =>
         {
             if (sku.Active == active) return true;
             if (active && await scope.Db.Skus.AnyAsync(s => s.ProductId == sku.ProductId && s.OptionKey == sku.OptionKey && s.Active, cancel)) return Error.Conflict("variant_exists");
+            if (active && ExtraFields.Unfinished(await Fields.ToWriteAsync(scope.Db, tenantId, cancel), sku.Extras) is { } open) return ExtraFields.Wrong(open, "extra_first") with { Field = null };
             sku.Active = active;
             scope.Audit(active ? "item.restored" : "item.archived", sku.Code);
             return true;
@@ -249,7 +278,8 @@ public sealed partial class Items(TenantGate gate)
         {
             var like = $"%{word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
             var option = $"%={like[1..]}";
-            matches = matches.Where(s => EF.Functions.ILike(s.Code, like) || EF.Functions.ILike(s.Product.Name, like) || EF.Functions.ILike(s.OptionKey, option)
+            var described = Fields.Matching(db, like);
+            matches = matches.Where(s => EF.Functions.ILike(s.Code, like) || EF.Functions.ILike(s.Product.Name, like) || EF.Functions.ILike(s.OptionKey, option) || described.Contains(s.Id)
                 || db.ItemCodes.Any(c => c.SkuId == s.Id && c.EndedAt == null && EF.Functions.ILike(c.Code, like)));
         }
         return matches;
@@ -292,12 +322,12 @@ public sealed partial class Items(TenantGate gate)
 
     internal static string? FirstBadCode(IEnumerable<string> codes) => codes.FirstOrDefault(c => !SkuFormat().IsMatch(c));
 
-    /// <summary>For an import, after the caller checked that the code is free and well formed.</summary>
+    /// <summary>For an import, after the caller checked that the code is free and well formed. Required extra fields stay empty and are listed as missing.</summary>
     internal static void AddCountedInPieces(TenantScope scope, string code, string name)
     {
         var product = new Product { TenantId = scope.TenantId, Id = Guid.CreateVersion7(), Name = name, CreatedAt = scope.Now };
         scope.Db.Products.Add(product);
-        AddSku(scope, product, code, "piece", 0, new Dictionary<string, string>());
+        AddSku(scope, product, code, "piece", 0, new Dictionary<string, string>(), new Dictionary<string, string>());
     }
 
     private static async Task<Error?> CheckCodesAsync(TenantDb db, IReadOnlyList<string> codes, CancellationToken cancel)
@@ -309,9 +339,9 @@ public sealed partial class Items(TenantGate gate)
         return taken.Count > 0 ? Error.Conflict("sku_taken", "Code", taken) : null;
     }
 
-    private static Sku AddSku(TenantScope scope, Product product, string code, string unit, int scale, IReadOnlyDictionary<string, string> options)
+    private static Sku AddSku(TenantScope scope, Product product, string code, string unit, int scale, IReadOnlyDictionary<string, string> options, IReadOnlyDictionary<string, string> extras)
     {
-        var sku = new Sku { TenantId = scope.TenantId, Id = Guid.CreateVersion7(), ProductId = product.Id, Code = code, CodeKey = code.ToUpperInvariant(), BaseUnit = unit, Scale = scale, Options = new(options), OptionKey = Variants.Key(options), CreatedAt = scope.Now };
+        var sku = new Sku { TenantId = scope.TenantId, Id = Guid.CreateVersion7(), ProductId = product.Id, Code = code, CodeKey = code.ToUpperInvariant(), BaseUnit = unit, Scale = scale, Options = new(options), OptionKey = Variants.Key(options), Extras = new(extras), CreatedAt = scope.Now };
         scope.Db.Skus.Add(sku);
         scope.Db.Packs.Add(new Pack { TenantId = scope.TenantId, Id = Guid.CreateVersion7(), SkuId = sku.Id, Label = unit, LabelKey = unit.ToUpperInvariant(), IsBase = true, Factor = 1, EntryScale = scale, CreatedAt = scope.Now });
         scope.Audit("item.added", $"{code} {product.Name}", ("unit", unit));

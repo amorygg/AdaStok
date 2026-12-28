@@ -1,5 +1,5 @@
 <div class="field">
-    <label for="@Key">@Label</label>
+    <label for="@Key" class="@(HideLabel ? "unseen" : null)">@Label</label>
     @if (Hint is not null)
     {
         <p class="hint" id="@(Key)-hint">@Hint</p>
@@ -19,6 +19,8 @@
     [Parameter] public string Type { get; set; } = "text";
     [Parameter] public string? Value { get; set; }
     [Parameter] public string? Hint { get; set; }
+    /// <summary>For a row that already names the item beside the input. A screen reader still hears the label.</summary>
+    [Parameter] public bool HideLabel { get; set; }
     [Parameter] public Error? Error { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
 

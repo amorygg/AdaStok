@@ -1,0 +1,38 @@
+<Frame Shell="Shell" Title="@L($"Fill in: {FieldName(View.Field)}", $"Isi: {FieldName(View.Field)}")">
+    <Done Code="@Done" />
+    <Problem Error="Error" />
+    @if (View.Items.Count == 0)
+    {
+        <p>@L("Every item in use has this now.", "Semua barang yang dipakai sudah punya isian ini.")</p>
+    }
+    else
+    {
+        <p>@(View.Missing == 1 ? L("1 item does not have this yet.", "1 barang belum punya isian ini.") : L($"{View.Missing} items do not have this yet.", $"{View.Missing} barang belum punya isian ini.")) @L("Leave a row empty to come back to it later.", "Kosongkan baris yang ingin diisi nanti.")</p>
+        <form method="post" action="/b/@Shell.TenantId/fields/@View.Id/fill">
+            <AntiforgeryToken />
+            <ul class="rows">
+                @foreach (var item in View.Items)
+                {
+                    var name = $"v-{item.Id}";
+                    <li>
+                        <span class="bin code">@item.Code</span>
+                        <span class="grow">@ItemLine.Name(item)</span>
+                        <div class="fill"><ExtraInput Field="View.Field" Name="@name" For="@($"{FieldName(View.Field)}, {item.Code} {ItemLine.Name(item)}")" Value="@Typed.GetValueOrDefault(item.Id)" AsTyped="true" Error="Error" Locale="@Shell.Locale" /></div>
+                    </li>
+                }
+            </ul>
+            <button class="primary">@(View.Missing > View.Items.Count ? L("Save and show the next items", "Simpan dan tampilkan barang berikutnya") : L("Save", "Simpan"))</button>
+        </form>
+    }
+    <p><a href="/b/@Shell.TenantId/@(MayDefine ? "fields" : "catalog")">@(MayDefine ? L("Back to extra fields", "Kembali ke data tambahan") : L("Back to items", "Kembali ke barang"))</a></p>
+</Frame>
+
+@code {
+    [Parameter] public Shell Shell { get; set; } = null!;
+    [Parameter] public FillView View { get; set; } = null!;
+    [Parameter] public IReadOnlyDictionary<Guid, string> Typed { get; set; } = new Dictionary<Guid, string>();
+    [Parameter] public string? Done { get; set; }
+    [Parameter] public Error? Error { get; set; }
+
+    private bool MayDefine => Shell.Permissions.Contains(Permissions.PublishSettings);
+}

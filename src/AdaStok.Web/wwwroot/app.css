@@ -249,6 +249,8 @@ main form > .rows { width: 100%; }
 .counts > li { align-items: flex-end; }
 .amounts { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .amounts > div { width: 7.5rem; }
+/* Wide enough for a word or a date, and a full row of its own on a phone. */
+.fill { flex: 1 1 14rem; max-width: 22rem; }
 .amounts label { font-size: 0.9375rem; }
 .amounts input { font-size: 1.25rem; }
 .tray .rows { gap: 0; width: 100%; }

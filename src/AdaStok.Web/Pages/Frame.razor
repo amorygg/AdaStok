@@ -83,6 +83,7 @@
         if (shell.Permissions.Contains(Permissions.ManageMembers)) yield return ("people", L("People", "Orang"));
         if (shell.Permissions.Contains(Permissions.ManageSites)) yield return ("sites", L("Sites", "Lokasi"));
         if (shell.Permissions.Contains(Permissions.PublishSettings)) yield return ("settings", L("Settings", "Aturan"));
+        if (shell.Permissions.Contains(Permissions.PublishSettings) && shell.Modules.Contains(Modules.Catalog)) yield return ("fields", L("Extra fields", "Data tambahan"));
         if (shell.Permissions.Contains(Permissions.ReadAudit)) yield return ("history", L("History", "Riwayat"));
     }
 }
