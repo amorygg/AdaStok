@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/AdaStok.Infrastructure/AdaStok.Infrastructure.csproj" />
+    <!-- Built together with the tool, and started as its own process so its memory can be measured apart. -->
+    <ProjectReference Include="../../src/AdaStok.Web/AdaStok.Web.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

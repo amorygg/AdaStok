@@ -132,7 +132,7 @@ public sealed class TenantGate(IDbContextFactory<TenantDb> contexts, TimeProvide
             // Taken before any membership row, so two access changes queue here instead of deadlocking.
             var query = lockBusiness
                 ? db.Businesses.FromSql($"SELECT * FROM adastok.businesses WHERE tenant_id = {tenantId} FOR NO KEY UPDATE")
-                : db.Businesses;
+                : db.Businesses.Where(b => b.TenantId == tenantId);
             var business = await query.AsNoTracking().SingleOrDefaultAsync(cancel);
             return business is null ? Error.NotFound : await work(db, business);
         }, cancel, snapshot);

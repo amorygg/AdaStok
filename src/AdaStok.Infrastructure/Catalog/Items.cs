@@ -279,8 +279,10 @@ public sealed partial class Items(TenantGate gate)
             var like = $"%{word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
             var option = $"%={like[1..]}";
             var described = Fields.Matching(db, like);
+            // Collected once for the whole search. Looking the codes up item by item took most of the time in a large catalog.
+            var coded = db.ItemCodes.Where(c => c.EndedAt == null && EF.Functions.ILike(c.Code, like)).Select(c => c.SkuId);
             matches = matches.Where(s => EF.Functions.ILike(s.Code, like) || EF.Functions.ILike(s.Product.Name, like) || EF.Functions.ILike(s.OptionKey, option) || described.Contains(s.Id)
-                || db.ItemCodes.Any(c => c.SkuId == s.Id && c.EndedAt == null && EF.Functions.ILike(c.Code, like)));
+                || coded.Contains(s.Id));
         }
         return matches;
     }

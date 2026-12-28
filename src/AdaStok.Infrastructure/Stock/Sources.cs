@@ -12,7 +12,8 @@ internal static class Sources
 {
     /// <summary>Lines of documents that are saved and still stand.</summary>
     public static IQueryable<DocumentLine> Standing(TenantDb db) =>
-        db.DocumentLines.Where(l => !l.Removed && l.Document.State == DocumentState.Posted && !db.Postings.Any(r => db.Postings.Any(p => p.Id == r.ReversesId && p.DocumentId == l.DocumentId)));
+        // One join inside the check, so the database can look for all cancelled documents at once instead of once per line.
+        db.DocumentLines.Where(l => !l.Removed && l.Document.State == DocumentState.Posted && !db.Postings.Join(db.Postings, r => r.ReversesId, p => (Guid?)p.Id, (r, p) => p.DocumentId).Any(d => d == l.DocumentId));
 
     /// <summary>How much later documents already took from each of these lines.</summary>
     public static async Task<Dictionary<Guid, decimal>> UsedAsync(TenantDb db, IReadOnlyCollection<Guid> lineIds, CancellationToken cancel) =>

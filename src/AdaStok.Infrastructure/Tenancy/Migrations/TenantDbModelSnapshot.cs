@@ -1729,6 +1729,8 @@ namespace AdaStok.Infrastructure.Tenancy.Migrations
 
                     b.HasIndex("TenantId", "DocumentId");
 
+                    b.HasIndex("TenantId", "PostedAt");
+
                     b.HasIndex("TenantId", "ReversesId")
                         .IsUnique()
                         .HasDatabaseName("one_reversal")

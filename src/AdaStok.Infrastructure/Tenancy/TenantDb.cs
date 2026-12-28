@@ -381,6 +381,8 @@ public sealed class TenantDb(DbContextOptions<TenantDb> options) : DbContext(opt
             b.HasOne(x => x.Document).WithMany().HasForeignKey(x => new { x.TenantId, x.DocumentId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.Actor).WithMany().HasForeignKey(x => new { x.TenantId, x.ActorId }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Posting>().WithMany().HasForeignKey(x => new { x.TenantId, x.ReversesId }).OnDelete(DeleteBehavior.Restrict);
+            // Every report of a period starts here.
+            b.HasIndex(x => new { x.TenantId, x.PostedAt });
             b.HasIndex(x => new { x.TenantId, x.ReversesId }).IsUnique().HasFilter("reverses_id IS NOT NULL").HasDatabaseName("one_reversal");
         });
         model.Entity<Movement>(b =>

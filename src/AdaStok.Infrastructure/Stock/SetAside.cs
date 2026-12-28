@@ -98,8 +98,13 @@ public sealed class SetAside(TenantGate gate)
     internal static async Task<IReadOnlyList<AsideRow>> OpenAsync(TenantScope scope, IReadOnlyCollection<Guid> siteIds, Guid? lineId, CancellationToken cancel)
     {
         var db = scope.Db;
+        // Goods without a decision are still in the set-aside place. Starting there keeps years of finished documents out of it.
+        var here = await db.Balances.AsNoTracking().Where(b => b.OnHand > 0 && b.Location.Kind == LocationKind.Quarantine && siteIds.Contains(b.Location.SiteId)).Select(b => new { b.SkuId, b.LocationId }).ToListAsync(cancel);
+        if (here.Count == 0) return [];
+        var (goods, places) = (here.Select(h => h.SkuId).Distinct().ToList(), here.Select(h => h.LocationId).Distinct().ToList());
         var lines = await Sources.Standing(db).AsNoTracking()
-            .Where(l => siteIds.Contains(l.Document.SiteId) && (lineId == null || l.Id == lineId) && Arrivals.Contains(l.Document.Kind) && db.Locations.Any(p => p.Id == (l.ToLocationId ?? l.LocationId) && p.Kind == LocationKind.Quarantine))
+            .Where(l => goods.Contains(l.SkuId) && (places.Contains(l.LocationId) && l.ToLocationId == null || places.Contains(l.ToLocationId!.Value)))
+            .Where(l => siteIds.Contains(l.Document.SiteId) && (lineId == null || l.Id == lineId) && Arrivals.Contains(l.Document.Kind))
             .Where(l => l.Quantity > (Sources.Standing(db).Where(u => u.SourceLineId == l.Id).Sum(u => u.Quantity) ?? 0))
             .OrderBy(l => l.Id).Take(200)
             .Select(l => new { l.Id, l.SkuId, Quantity = l.Quantity!.Value, l.Document, Site = new SiteView(l.Document.SiteId, l.Document.Site.Code, l.Document.Site.Name, l.Document.Site.Active), Posted = db.Postings.Where(p => p.DocumentId == l.DocumentId).Select(p => new { p.PostedAt, p.ActorId, Name = p.Actor.DisplayName }).First() })
