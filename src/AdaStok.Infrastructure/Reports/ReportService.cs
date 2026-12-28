@@ -192,7 +192,7 @@ public sealed class ReportService(TenantGate gate)
         // The items that did sell, found once. Asking about every item on its own never finished in a large shop.
         var recent = sold.Where(l => l.Document.OccurredOn > limit).Select(l => l.SkuId);
         var (items, ids, next) = await ItemsAsync(Asked(scope, cover, hidden).Where(s => db.Balances.Any(b => b.SkuId == s.Id && b.OnHand > 0 && b.Location.SiteId == site && b.Location.Kind == LocationKind.Sellable)
-            && !recent.Contains(s.Id)), after, take, cancel);
+            && !recent.Any(sku => sku == s.Id)), after, take, cancel);
         var stock = await db.Balances.AsNoTracking().Where(b => ids.Contains(b.SkuId) && b.Location.SiteId == site && b.Location.Kind == LocationKind.Sellable).GroupBy(b => b.SkuId).Select(g => new { g.Key, Sum = g.Sum(b => b.OnHand) }).ToDictionaryAsync(g => g.Key, g => g.Sum, cancel);
         var sales = await sold.Where(l => ids.Contains(l.SkuId)).GroupBy(l => l.SkuId).Select(g => new { g.Key, Last = g.Max(l => l.Document.OccurredOn) }).ToDictionaryAsync(g => g.Key, g => g.Last, cancel);
         var came = await Sources.Standing(db).Where(l => ids.Contains(l.SkuId) && l.Quantity > 0 && l.Condition == Condition.Good && l.Document.SiteId == site && (l.Document.Kind == DocumentKind.Receipt || l.Document.Kind == DocumentKind.Opening || l.Document.Kind == DocumentKind.Arrival))

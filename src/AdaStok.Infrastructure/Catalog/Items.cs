@@ -278,11 +278,13 @@ public sealed partial class Items(TenantGate gate)
         {
             var like = $"%{word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
             var option = $"%={like[1..]}";
-            var described = Fields.Matching(db, like);
-            // Collected once for the whole search. Looking the codes up item by item took most of the time in a large catalog.
-            var coded = db.ItemCodes.Where(c => c.EndedAt == null && EF.Functions.ILike(c.Code, like)).Select(c => c.SkuId);
-            matches = matches.Where(s => EF.Functions.ILike(s.Code, like) || EF.Functions.ILike(s.Product.Name, like) || EF.Functions.ILike(s.OptionKey, option) || described.Contains(s.Id)
-                || coded.Contains(s.Id));
+            // One list of all that matches, joined once. Written as alternatives in one condition, a word that matches very
+            // many codes made the database go through all of them again for every item.
+            var found = db.Skus.Where(s => EF.Functions.ILike(s.Code, like) || EF.Functions.ILike(s.OptionKey, option)).Select(s => s.Id)
+                .Concat(db.Skus.Where(s => EF.Functions.ILike(s.Product.Name, like)).Select(s => s.Id))
+                .Concat(db.ItemCodes.Where(c => c.EndedAt == null && EF.Functions.ILike(c.Code, like)).Select(c => c.SkuId))
+                .Concat(Fields.Matching(db, like));
+            matches = matches.Where(s => found.Contains(s.Id));
         }
         return matches;
     }

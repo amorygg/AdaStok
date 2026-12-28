@@ -7,8 +7,9 @@ using AdaStok.Load;
 using Microsoft.Extensions.DependencyInjection;
 
 // Measures the real app on invented data. It works only in its own database, adastok_load, and removes it at the end.
-//   dotnet run -c Release --project tools/AdaStok.Load -- [seconds=60] [stations=25] [items=100000] [movements=1000000] [keep] [reuse]
+//   dotnet run -c Release --project tools/AdaStok.Load -- [seconds=60] [stations=25] [items=100000] [movements=1000000] [cycles=1] [keep] [reuse]
 int Setting(string name, int normal) => args.Select(a => a.Split('=')).FirstOrDefault(a => a[0] == name) is [_, var text] ? int.Parse(text) : normal;
+var cycles = Setting("cycles", 1);
 var (seconds, stations, items, movements) = (Setting("seconds", 60), Setting("stations", 25), Setting("items", 100_000), Setting("movements", 1_000_000));
 var adminFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AdaStok-dev", "test-admin-connection.txt");
 var admin = Environment.GetEnvironmentVariable("ADASTOK_TEST_ADMIN") ?? File.ReadAllText(adminFile);
@@ -43,6 +44,16 @@ try
     await Task.WhenAll(staff.Select(s => s.WorkAsync(stop.Token)));
     failed += measures.Print(new Dictionary<string, double> { ["Scan and look up"] = 250, ["Confirm a ten-line delivery"] = 750 }) + measures.Failures;
     Console.WriteLine($"Memory of the app: {await peak} MiB at most.\n");
+    // Busy and quiet periods in turn. Memory that is still higher after every rest would be a leak.
+    for (var cycle = 2; cycle <= cycles; cycle++)
+    {
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        var most = WatchAsync(web, end.Token);
+        await Task.WhenAll(staff.Select(s => s.WorkAsync(end.Token)));
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        web.Refresh();
+        Console.WriteLine($"Busy period {cycle}: {await most} MiB at most, {web.WorkingSet64 / 1048576} MiB after 30 s of rest, {measures.Failures} wrong answers so far.");
+    }
 
     // Reports run in this process on the same database, one at a time, for the largest business.
     await using var services = new ServiceCollection().AddAdaStokData(seed.AppConnection).BuildServiceProvider();
